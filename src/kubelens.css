@@ -1,0 +1,464 @@
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+a {
+  color: var(--brand);
+}
+a:hover {
+  color: var(--brand-hover);
+}
+
+/* ── Keyframes ─────────────────────────────────────────── */
+@keyframes kl-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes kl-in {
+  from { opacity: 0; transform: translateY(10px); filter: blur(4px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes kl-swipe {
+  to { background-size: 100% 42%; }
+}
+@keyframes kl-ring {
+  0% { opacity: 1; transform: scale(1); }
+  70%, 100% { opacity: 0; transform: scale(1.12); }
+}
+@keyframes kl-ring-sm {
+  0% { opacity: 1; transform: scale(1); }
+  70%, 100% { opacity: 0; transform: scale(1.7); }
+}
+
+/* "Touch this next": a yellow ring that swells and fades. The ring is painted
+   once and only its opacity and scale animate, so it runs on the compositor
+   instead of repainting the page every frame (as an animated box-shadow does). */
+.kl-pulse::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 6px rgba(242, 216, 106, 0.9);
+  opacity: 0;
+  pointer-events: none;
+  animation: kl-ring 1.6s var(--ease-out) infinite;
+}
+.kl-pulse--sm::after {
+  box-shadow: 0 0 0 3px rgba(242, 216, 106, 0.95);
+  animation-name: kl-ring-sm;
+}
+
+/* ── Layout ────────────────────────────────────────────── */
+.kl-root {
+  position: relative;
+  height: 100vh;
+  overflow: hidden;
+  cursor: default;
+  display: flex;
+  flex-direction: row;
+  background: var(--surface-sunken);
+  color: var(--fg-1);
+  font-family: var(--font-sans);
+}
+
+.kl-narrative {
+  position: relative;
+  z-index: 5;
+  flex: none;
+  width: clamp(320px, 34vw, 400px);
+  box-sizing: border-box;
+  padding: 40px 8px 40px 48px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+}
+
+.kl-stage {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 56px 36px 96px;
+}
+
+.kl-scene {
+  width: max-content;
+  display: flex;
+}
+
+/* The scene's content. From the Service beat it has the visitors column on the
+   right. Pausing live traffic fades the visitors and slides the track by half
+   that column, so the cluster ends up centred; the scene keeps its size. */
+.kl-track {
+  --kl-side: 96px;
+  --kl-side-gap: 24px;
+  display: grid;
+  grid-template-columns: max-content;
+  align-items: center;
+  /* Soft start, long gentle settle. Its own layer, so the slide is just the
+     GPU moving a picture. Duration matches SLIDE_MS in config.ts. */
+  transition: transform 850ms cubic-bezier(0.45, 0, 0.2, 1);
+  will-change: transform;
+}
+.kl-track--column {
+  grid-template-columns: max-content var(--kl-side);
+  column-gap: var(--kl-side-gap);
+}
+.kl-track--paused {
+  transform: translateX(calc((var(--kl-side) + var(--kl-side-gap)) / 2));
+}
+.kl-scene__main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+/* Live traffic switch, sitting on the cluster frame (top right), mirroring
+   the "cluster" notch on the left. */
+.kl-live-notch {
+  position: absolute;
+  top: -19px;
+  right: 28px;
+  z-index: 1;
+}
+.kl-live {
+  --stark-stroke-c: var(--stark-ink-400);
+  position: relative;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-raised);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  /* A soft halo in the state's colour (static, so it costs nothing). */
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--danger) 16%, transparent);
+  transition: transform 150ms var(--ease-out), box-shadow 250ms;
+}
+.kl-live[data-on='true'] {
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--stark-green-500) 20%, transparent);
+}
+.kl-live:hover {
+  transform: scale(1.08);
+}
+.kl-live:active {
+  transform: scale(0.96);
+}
+.kl-live:focus-visible {
+  outline: 3px solid var(--stark-yellow-300) !important;
+}
+.kl-live svg {
+  overflow: visible;
+}
+.kl-live__wave {
+  fill: none;
+  stroke: var(--stark-ink-300);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: stroke 250ms;
+}
+.kl-live__core {
+  fill: var(--danger);
+  transition: fill 250ms;
+}
+.kl-live[data-on='true'] .kl-live__core {
+  fill: var(--stark-green-500);
+}
+.kl-live[data-on='true'] .kl-live__wave {
+  stroke: var(--stark-green-500);
+  animation: kl-wave 1.6s var(--ease-in-out) infinite;
+}
+.kl-live[data-on='true'] .kl-live__wave--outer {
+  animation-delay: 0.25s;
+}
+/* Waves light up from the centre outwards (opacity only: compositor). */
+@keyframes kl-wave {
+  0%, 100% { opacity: 0.25; }
+  35% { opacity: 1; }
+}
+
+.kl-visitors {
+  justify-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  outline-offset: 2px;
+  animation: kl-fade 500ms both;
+}
+.kl-visitors__screen,
+.kl-visitors__label {
+  /* Coming back: wait for the slide to make room, then drift in. */
+  transition: opacity 400ms var(--ease-out) 450ms, transform 500ms var(--ease-out) 450ms, visibility 0s;
+}
+.kl-track--paused .kl-visitors__screen,
+.kl-track--paused .kl-visitors__label {
+  opacity: 0;
+  transform: translateX(14px);
+  visibility: hidden;
+  /* Leaving: drift out first, before the cluster slides over. */
+  transition: opacity 280ms var(--ease-out), transform 280ms var(--ease-out), visibility 0s 280ms;
+}
+.kl-visitors__screen {
+  width: 72px;
+  height: 50px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  border: 1.5px solid var(--stark-ink-700);
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+.kl-visitors__bar {
+  height: 12px;
+  background: var(--stark-ink-100);
+  border-bottom: 1.5px solid var(--stark-ink-700);
+}
+.kl-visitors__label {
+  font-size: 14px;
+  color: var(--fg-3);
+}
+
+.kl-serif {
+  margin: 0;
+  font-family: var(--font-serif);
+  line-height: 1.45;
+  color: var(--fg-1);
+  text-wrap: pretty;
+}
+
+/* ── Scene pieces ──────────────────────────────────────── */
+.kl-notch {
+  position: absolute;
+  top: -11px;
+  left: 20px;
+  padding: 0 8px;
+  background: var(--surface-sunken);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+
+.kl-power {
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid var(--stark-ink-700);
+  background: var(--surface-canvas);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--fg-2);
+  cursor: pointer;
+  position: relative;
+  outline-offset: 2px;
+}
+.kl-power:hover {
+  background: var(--surface-sunken);
+}
+
+.kl-delete {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--danger);
+  color: #fff;
+  border: 1.5px solid var(--stark-ink-900);
+  font-size: 10px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.kl-envoy {
+  width: 30px;
+  flex: none;
+  border-radius: 3px;
+  background: var(--stark-ink-800);
+  color: var(--stark-yellow-300);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  outline-offset: 1px;
+  animation: kl-fade 400ms both;
+}
+
+/* One per node in ambient mode: same ink + yellow as the envoy sidecar. */
+.kl-ztunnel {
+  margin: 8px 8px 0;
+  height: 20px;
+  border-radius: 3px;
+  background: var(--stark-ink-800);
+  color: var(--stark-yellow-300);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  outline-offset: 2px;
+  transition: background 400ms, color 400ms;
+  animation: kl-fade 500ms both;
+}
+.kl-ztunnel--off {
+  background: var(--stark-ink-700);
+  color: var(--stark-ink-500);
+}
+
+.kl-add {
+  width: 232px;
+  height: 168px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 2px dashed var(--border-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg-3);
+  cursor: pointer;
+  position: relative;
+}
+.kl-add:hover {
+  border-color: var(--border-strong);
+  color: var(--fg-1);
+}
+
+/* Square icon buttons (− / +) */
+.kl-sq {
+  width: 32px;
+  height: 32px;
+}
+.kl-sq--sm {
+  width: 28px;
+  height: 28px;
+}
+
+/* ── Chrome ────────────────────────────────────────────── */
+.kl-next {
+  position: absolute;
+  right: 28px;
+  bottom: 24px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  animation: kl-in 500ms 700ms var(--ease-out) both;
+}
+.kl-next__circle {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--stark-yellow-300);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 800;
+}
+.kl-next__circle::after {
+  animation-duration: 1.8s;
+  animation-delay: 1.2s;
+}
+.kl-next:hover .kl-next__circle {
+  background: var(--surface-raised);
+}
+
+.kl-story-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 6px;
+  border-radius: 4px;
+}
+.kl-story-item:hover {
+  background: var(--surface-sunken);
+}
+
+/* Keyboard focus on custom controls: the same yellow ring as inspection. */
+.kl-root [role='button']:focus-visible {
+  outline: 3px solid var(--stark-yellow-300) !important;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* ── Not-desktop notice ────────────────────────────────── */
+.kl-gate {
+  min-height: 100vh;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 28px;
+  background: var(--surface-sunken);
+  color: var(--fg-1);
+  font-family: var(--font-sans);
+}
+.kl-gate__body {
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  animation: kl-fade 500ms var(--ease-out) both;
+}
+.kl-gate__mark {
+  display: flex;
+  align-items: baseline;
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.kl-gate__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: 24px;
+  line-height: 1.35;
+  text-wrap: pretty;
+}
+.kl-gate__text {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
