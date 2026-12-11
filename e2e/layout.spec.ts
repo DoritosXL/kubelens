@@ -58,7 +58,7 @@ for (const vp of VIEWPORTS) {
         }],
         ['The sidecar', () => app.page.getByRole('button', { name: 'Enable sidecars' }).click()],
         ['Ambient mode', () => app.page.getByRole('button', { name: 'Switch to ambient' }).click()],
-        ['Rules per request', () => app.page.getByRole('button', { name: 'Add a waypoint for cart' }).click()],
+        ['Rules per request', () => app.page.getByRole('button', { name: 'Add a waypoint for products' }).click()],
       ];
       await app.open();
       for (const [title, act] of actions) {

@@ -11,8 +11,8 @@ export interface AppColors {
 }
 
 export const APPS: Record<AppName, AppColors> = {
-  frontend: { c: 'var(--stark-blue-500)', soft: 'var(--stark-blue-50)', dark: 'var(--stark-blue-700)', ip: '10.96.0.12' },
-  cart: {
+  products: { c: 'var(--stark-blue-500)', soft: 'var(--stark-blue-50)', dark: 'var(--stark-blue-700)', ip: '10.96.0.12' },
+  router: {
     c: 'var(--stark-purple-500)',
     soft: 'color-mix(in oklab, var(--stark-purple-500) 12%, var(--surface-raised))',
     dark: 'var(--stark-purple-600)',

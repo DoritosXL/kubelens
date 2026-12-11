@@ -44,7 +44,7 @@ test.describe('inspect', () => {
     await expect(app.info).toContainText('Cluster');
     await page.getByRole('button', { name: 'Run a pod' }).click();
     await app.wait(3000);
-    await expect(app.pods('frontend', 'Running')).toHaveCount(1);
+    await expect(app.pods('products', 'Running')).toHaveCount(1);
     await expect(app.info).toContainText('Cluster');
   });
 
@@ -159,7 +159,7 @@ test.describe('menu', () => {
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: 'Run a pod' }).click();
       await app.wait(1500);
-      await expect(app.pods('frontend', 'Running')).toHaveCount(runningAfter1500);
+      await expect(app.pods('products', 'Running')).toHaveCount(runningAfter1500);
     }
   });
 

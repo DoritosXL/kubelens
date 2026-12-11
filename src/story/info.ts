@@ -77,19 +77,19 @@ export function describe(key: string, s: SimState): InfoView | null {
       p.app === 'curl'
         ? 'A test pod with no sidecar.'
         : p.app === 'waypoint'
-          ? 'Run by istiod for cart. Every request to cart passes through it.'
+          ? 'Run by istiod for products. Every request to products passes through it.'
         : p.owner
           ? 'Owned by the Deployment: replaced if it dies.'
           : 'No owner: if it dies, it stays dead.';
   }
   if (kind === 'service') {
-    const app = (id || 'frontend') as AppName;
+    const app = (id || 'products') as AppName;
     const ready = s.pods.filter(p => p.app === app && p.phase === 'Running').length;
     out.status = `${app} · ${APPS[app].ip} · ${ready} ready pods`;
   }
   if (kind === 'hpa') out.status = `now keeping ${s.deps} copies`;
   if (kind === 'deployment') {
-    const running = s.pods.filter(p => p.owner && p.app === 'frontend' && p.phase === 'Running').length;
+    const running = s.pods.filter(p => p.owner && p.app === 'products' && p.phase === 'Running').length;
     out.status = `wants ${s.deps} · has ${running} running`;
   }
   return out;

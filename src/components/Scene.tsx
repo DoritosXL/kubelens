@@ -54,7 +54,7 @@ export function Scene({ sim: s, now, outline, isHit, on }: Props) {
     return a && now - a.t < 1300 ? a : null;
   };
   const pending = s.pods.filter(p => !p.node && p.phase !== 'Terminating');
-  const running = s.pods.filter(p => p.owner && p.app === 'frontend' && p.phase === 'Running').length;
+  const running = s.pods.filter(p => p.owner && p.app === 'products' && p.phase === 'Running').length;
   // Pods only count as stuck once the scheduler found no room. Every new pod is
   // briefly pending, and showing the tile for that would reflow the whole grid.
   const stuck = pending.filter(p => p.failed).length;
@@ -65,9 +65,9 @@ export function Scene({ sim: s, now, outline, isHit, on }: Props) {
   const load = Math.round(LOAD[s.level] / Math.max(1, running));
   const cpu = `${Math.min(100, load)}%`;
 
-  // frontend's Service sits on the right, nearest the visitors, so their line
-  // never crosses another Service.
-  const services: Array<[AppName, string]> = [...(s.cartDeps ? [['cart', 'service:cart'] as [AppName, string]] : []), ['frontend', 'service']];
+  // The Service visitors call sits on the right, nearest them (the router once
+  // it exists), so their line never crosses another Service.
+  const services: Array<[AppName, string]> = [['products', 'service'], ...(s.routerDeps ? [['router', 'service:router'] as [AppName, string]] : [])];
   const cpChips = [...CP, ...(s.istio ? [['istiod', 'istiod'] as [ComponentKey, string]] : [])];
 
   const column = hasVisitorColumn(s);
@@ -99,7 +99,7 @@ export function Scene({ sim: s, now, outline, isHit, on }: Props) {
               outlineOffset: 3,
             }}
           >
-            frontend
+            products
           </div>
           <span style={{ fontSize: 14, color: 'var(--fg-3)' }}>your app</span>
         </div>
@@ -169,7 +169,7 @@ export function Scene({ sim: s, now, outline, isHit, on }: Props) {
               <div data-explain="deployment" className="stark-chalk" style={{ ...card, outline: outline('deployment') }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
                   <span style={cardTitle}>Deployment</span>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 13, color: 'var(--fg-3)' }}>frontend</span>
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 13, color: 'var(--fg-3)' }}>products</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <span style={{ fontSize: 14, color: 'var(--fg-2)' }}>keep</span>

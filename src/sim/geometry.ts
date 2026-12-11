@@ -21,7 +21,7 @@ export interface Geometry {
   zt: Record<string, Point>;
 }
 
-/** Read anchor positions from the DOM. Returns null until a frontend Service exists. */
+/** Read anchor positions from the DOM. Returns null until a products Service exists. */
 export function measureGeometry(root: HTMLElement): Geometry | null {
   const cr = root.getBoundingClientRect();
   const g: Geometry = { svc: {}, pods: {}, zt: {} };
@@ -29,7 +29,7 @@ export function measureGeometry(root: HTMLElement): Geometry | null {
   root.querySelectorAll('[data-explain^="service"]').forEach(el => {
     const key = el.getAttribute('data-explain')!;
     const r = el.getBoundingClientRect();
-    g.svc[key === 'service' ? 'frontend' : key.split(':')[1]] = {
+    g.svc[key === 'service' ? 'products' : key.split(':')[1]] = {
       x: (r.left + r.right) / 2 - cr.left,
       t: r.top - cr.top,
       m: (r.top + r.bottom) / 2 - cr.top,
@@ -57,7 +57,7 @@ export function measureGeometry(root: HTMLElement): Geometry | null {
     g.zt[id] = { x: (r.left + r.right) / 2 - cr.left, y: (r.top + r.bottom) / 2 - cr.top };
   });
 
-  return g.svc.frontend ? g : null;
+  return g.svc.products ? g : null;
 }
 
 /** Service → pod curve. */

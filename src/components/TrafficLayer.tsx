@@ -45,11 +45,14 @@ export function TrafficLayer({ geo, sim, fit, hits, hidden }: Props) {
   latest.current = { geo, sim };
   const rr = useRef<Partial<Record<AppName, number>>>({});
   const last = useRef<Record<string, number>>({});
+  /** Calls products makes to router, each one when a visit lands on it. */
+  const followUps = useRef<Array<{ at: number; from: string }>>([]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
       const { geo: g, sim: s } = latest.current;
       if (!s.traffic || !s.animations) {
+        followUps.current = [];
         setReqs(prev => (prev.length ? [] : prev));
         return;
       }
@@ -70,45 +73,58 @@ export function TrafficLayer({ geo, sim, fit, hits, hidden }: Props) {
         if (r) fresh.push({ id: ++nextRequestId, born: now, ...r });
       };
 
-      const fs = g.svc.frontend;
-      const cs = g.svc.cart;
+      const ps = g.svc.products;
+      const rs = g.svc.router;
       const vgap = s.hpa ? VISIT_GAP[s.level] : 650;
+      // Visitors call products directly until there is a router in front of it.
+      const entry: AppName = s.routerDeps && rs ? 'router' : 'products';
+      const es = entry === 'router' ? rs : ps;
 
-      if (g.visitor && fs)
+      if (g.visitor && es)
         send('visit', vgap, () => {
-          const p = pick('frontend');
+          const p = pick(entry);
           if (!p) return null;
           hits.current[p.id] = now + 1400 * k;
-          return { dur: 1400 * k, kind: 'visit', d: visitPath(g.visitor!, fs, g.pods[p.id]) };
+          // To answer the visitor, the router asks products for the title and
+          // price as soon as the query reaches it.
+          if (entry === 'router') followUps.current.push({ at: now + 1400 * k, from: p.id });
+          return { dur: 1400 * k, kind: 'visit', d: visitPath(g.visitor!, es, g.pods[p.id]) };
         });
-      if (cs && s.cartDeps)
-        send('cart', 900, () => {
-          const f = pick('frontend');
-          const p = pick('cart');
-          if (!f || !p) return null;
-          if (!s.ambient) {
-            hits.current[p.id] = now + 1500 * k;
-            return { dur: 1500 * k, kind: f.mesh && p.mesh ? 'mtls' : 'plain', d: hopPath(g.pods[f.id], cs, g.pods[p.id]) };
-          }
-          // Ambient: out through the source node's ztunnel, via the waypoint if
-          // cart has one, and in through the destination node's ztunnel.
-          const zt = (node: string | null) => (node ? g.zt[node] : undefined);
-          const wp = s.waypoint ? s.pods.find(q => q.app === 'waypoint' && q.phase === 'Running' && g.pods[q.id]) : undefined;
-          const stops = [g.pods[f.id], zt(f.node), { x: cs.x, y: cs.b }, wp && g.pods[wp.id], zt(p.node), g.pods[p.id]].filter(
-            (x): x is Point => !!x,
-          );
-          const dur = (wp ? 2300 : 1900) * k;
-          hits.current[p.id] = now + dur;
-          if (wp) hits.current[wp.id] = now + dur * 0.6;
-          return { dur, kind: 'mtls', d: chainPath(stops) };
-        });
-      if (cs && s.curl)
+
+      const due = followUps.current.filter(c => c.at <= now);
+      followUps.current = followUps.current.filter(c => c.at > now);
+      const askProducts = (from: string): Omit<Request, 'id' | 'born'> | null => {
+        if (!ps) return null;
+        const f = s.pods.find(q => q.id === from && q.phase === 'Running' && g.pods[q.id]);
+        const p = pick('products');
+        if (!f || !p) return null;
+        if (!s.ambient) {
+          hits.current[p.id] = now + 1500 * k;
+          return { dur: 1500 * k, kind: f.mesh && p.mesh ? 'mtls' : 'plain', d: hopPath(g.pods[f.id], ps, g.pods[p.id]) };
+        }
+        // Ambient: out through the source node's ztunnel, via the waypoint if
+        // products has one, and in through the destination node's ztunnel.
+        const zt = (node: string | null) => (node ? g.zt[node] : undefined);
+        const wp = s.waypoint ? s.pods.find(q => q.app === 'waypoint' && q.phase === 'Running' && g.pods[q.id]) : undefined;
+        const stops = [g.pods[f.id], zt(f.node), { x: ps.x, y: ps.b }, wp && g.pods[wp.id], zt(p.node), g.pods[p.id]].filter(
+          (x): x is Point => !!x,
+        );
+        const dur = (wp ? 2300 : 1900) * k;
+        hits.current[p.id] = now + dur;
+        if (wp) hits.current[wp.id] = now + dur * 0.6;
+        return { dur, kind: 'mtls', d: chainPath(stops) };
+      };
+      for (const c of due) {
+        const r = askProducts(c.from);
+        if (r) fresh.push({ id: ++nextRequestId, born: now, ...r });
+      }
+      if (ps && s.curl)
         send('curl', 1200, () => {
           const u = s.pods.find(p => p.app === 'curl' && p.phase === 'Running' && g.pods[p.id]);
-          const p = pick('cart');
+          const p = pick('products');
           if (!u || !p) return null;
           if (!s.mtls) hits.current[p.id] = now + 1500 * k;
-          return { dur: 1500 * k, kind: s.mtls ? 'blocked' : 'plain', d: hopPath(g.pods[u.id], cs, g.pods[p.id]) };
+          return { dur: 1500 * k, kind: s.mtls ? 'blocked' : 'plain', d: hopPath(g.pods[u.id], ps, g.pods[p.id]) };
         });
 
       setReqs(prev => {
@@ -129,17 +145,18 @@ export function TrafficLayer({ geo, sim, fit, hits, hidden }: Props) {
         lines.push({
           key: app + p.id,
           d: svcToPod(sv, geo.pods[p.id]),
-          stroke: app === 'cart' ? 'var(--stark-purple-500)' : 'var(--stark-ink-400)',
+          stroke: app === 'router' ? 'var(--stark-purple-500)' : 'var(--stark-ink-400)',
           opacity: 0.4,
         }),
       );
   });
   const wp = sim.ambient && sim.waypoint ? sim.pods.find(p => p.app === 'waypoint' && p.phase === 'Running' && geo.pods[p.id]) : undefined;
-  if (wp && geo.svc.cart)
-    lines.push({ key: 'waypoint', d: svcToPod(geo.svc.cart, geo.pods[wp.id]), stroke: 'var(--stark-ink-800)', opacity: 0.5 });
+  if (wp && geo.svc.products)
+    lines.push({ key: 'waypoint', d: svcToPod(geo.svc.products, geo.pods[wp.id]), stroke: 'var(--stark-ink-800)', opacity: 0.5 });
   // Paused traffic hides the visitors, and their line with them.
-  if (sim.traffic && sim.animations && geo.visitor && geo.svc.frontend)
-    lines.push({ key: 'visitor', d: visitorToSvc(geo.visitor, geo.svc.frontend), stroke: 'var(--stark-ink-400)', opacity: 0.5 });
+  const entrySvc = sim.routerDeps && geo.svc.router ? geo.svc.router : geo.svc.products;
+  if (sim.traffic && sim.animations && geo.visitor && entrySvc)
+    lines.push({ key: 'visitor', d: visitorToSvc(geo.visitor, entrySvc), stroke: 'var(--stark-ink-400)', opacity: 0.5 });
 
   const size = Math.max(6, Math.round(10 * Math.min(1, fit)));
 

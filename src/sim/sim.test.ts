@@ -20,7 +20,7 @@ function run(s: SimState, ms: number, from = T0): SimState {
 }
 
 const act = (s: SimState, a: Action) => reducer(s, a);
-const running = (s: SimState, app = 'frontend') => s.pods.filter(p => p.app === app && p.phase === 'Running');
+const running = (s: SimState, app = 'products') => s.pods.filter(p => p.app === app && p.phase === 'Running');
 
 group('story', () => {
   it('has unique beat ids and ends on exactly one end beat', () => {

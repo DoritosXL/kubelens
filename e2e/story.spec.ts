@@ -23,11 +23,11 @@ const STEPS: Record<string, { act?: (app: App) => Promise<void>; check?: (app: A
       for (const c of ['API server', 'etcd', 'Scheduler', 'Controller']) await expect(page.locator(`[data-explain^="cp:"]`, { hasText: c })).toBeVisible();
     },
   },
-  app: { check: async ({ page }) => expect(page.locator('[data-explain="container"]')).toHaveText('frontend') },
+  app: { check: async ({ page }) => expect(page.locator('[data-explain="container"]')).toHaveText('products') },
   pod: {
     act: async ({ page }) => page.getByRole('button', { name: 'Run a pod' }).click(),
     check: async app => {
-      await expect(app.pods('frontend', 'Running')).toHaveCount(1);
+      await expect(app.pods('products', 'Running')).toHaveCount(1);
       await expect(app.pods().first()).toContainText('pod');
     },
   },
@@ -40,14 +40,14 @@ const STEPS: Record<string, { act?: (app: App) => Promise<void>; check?: (app: A
   },
   deployment: {
     check: async ({ page, pods }) => {
-      await expect(pods('frontend', 'Running')).toHaveCount(3);
+      await expect(pods('products', 'Running')).toHaveCount(3);
       await expect(page.locator('[data-explain="deployment"]')).toContainText('3 of 3 running');
     },
   },
   break: {
     act: async ({ page }) => page.getByRole('button', { name: 'Delete pod' }).first().click(),
     check: async app => {
-      await app.until(async () => (await app.pods('frontend', 'Running').count()) === 3, 10_000, '3 running pods');
+      await app.until(async () => (await app.pods('products', 'Running').count()) === 3, 10_000, '3 running pods');
     },
   },
   scale: {
@@ -59,7 +59,7 @@ const STEPS: Record<string, { act?: (app: App) => Promise<void>; check?: (app: A
       await expect(app.after).toContainText('The computers are full');
       await expect(app.page.locator('[data-explain^="pending:"]')).toHaveCount(1);
       await app.page.getByText('+ add a computer').click();
-      await app.until(async () => (await app.pods('frontend', 'Running').count()) === 13, 10_000, '13 running pods');
+      await app.until(async () => (await app.pods('products', 'Running').count()) === 13, 10_000, '13 running pods');
       await expect(app.nodes()).toHaveCount(4);
     },
   },
@@ -81,12 +81,12 @@ const STEPS: Record<string, { act?: (app: App) => Promise<void>; check?: (app: A
       await page.getByRole('button', { name: 'Delete a pod' }).click();
     },
     check: async app => {
-      await app.until(async () => (await app.pods('frontend', 'Running').count()) === 3, 10_000, 'replacement');
+      await app.until(async () => (await app.pods('products', 'Running').count()) === 3, 10_000, 'replacement');
     },
   },
   service: {
     check: async ({ page }) => {
-      await expect(page.locator('[data-explain="service"]')).toContainText('frontend · 10.96.0.12');
+      await expect(page.locator('[data-explain="service"]')).toContainText('products · 10.96.0.12');
       await expect(page.locator('[data-explain="visitor"]')).toBeVisible();
     },
   },
@@ -99,7 +99,7 @@ const STEPS: Record<string, { act?: (app: App) => Promise<void>; check?: (app: A
   unnoticed: {
     act: async ({ page }) => page.getByRole('button', { name: 'Delete a pod' }).click(),
     check: async app => {
-      await app.until(async () => (await app.pods('frontend', 'Running').count()) === 3, 10_000, 'replacement');
+      await app.until(async () => (await app.pods('products', 'Running').count()) === 3, 10_000, 'replacement');
     },
   },
   yaml: {
@@ -111,21 +111,27 @@ const STEPS: Record<string, { act?: (app: App) => Promise<void>; check?: (app: A
     },
     check: async app => {
       await expect(app.page.getByText('in sync')).toBeVisible();
-      await app.until(async () => (await app.pods('frontend', 'Running').count()) === 4, 10_000, '4 running pods');
+      await app.until(async () => (await app.pods('products', 'Running').count()) === 4, 10_000, '4 running pods');
     },
   },
   hpa: {
     act: async ({ page }) => page.getByRole('tab', { name: 'Rush' }).click(),
     check: async app => {
       await expect(app.page.locator('[data-explain="deployment"]')).toContainText('8');
-      await app.until(async () => (await app.pods('frontend', 'Running').count()) === 8, 15_000, '8 running pods');
+      await app.until(async () => (await app.pods('products', 'Running').count()) === 8, 15_000, '8 running pods');
     },
   },
   'mesh-ready': {},
-  cart: {
+  router: {
     check: async app => {
-      await app.until(async () => (await app.pods('cart', 'Running').count()) === 2, 10_000, 'cart pods');
-      await expect(app.page.locator('[data-explain="service:cart"]')).toContainText('cart · 10.96.0.31');
+      await app.until(async () => (await app.pods('router', 'Running').count()) === 2, 10_000, 'router pods');
+      await expect(app.page.locator('[data-explain="service:router"]')).toContainText('router · 10.96.0.31');
+    },
+  },
+  'by-name': {
+    check: async app => {
+      // Each visit that lands on the router makes it call products.
+      await app.until(async () => (await app.dots('plain').count()) > 0, 5000, 'calls to products');
     },
   },
   plain: {
@@ -140,7 +146,7 @@ const STEPS: Record<string, { act?: (app: App) => Promise<void>; check?: (app: A
   sidecar: {
     act: async ({ page }) => page.getByRole('button', { name: 'Enable sidecars' }).click(),
     check: async ({ page }) => {
-      const owned = page.locator('[data-explain^="pod:"][data-app="frontend"], [data-explain^="pod:"][data-app="cart"]');
+      const owned = page.locator('[data-explain^="pod:"][data-app="products"], [data-explain^="pod:"][data-app="router"]');
       await expect(owned).toHaveCount(5);
       await expect(page.locator('.kl-envoy')).toHaveCount(5);
     },
@@ -177,7 +183,7 @@ const STEPS: Record<string, { act?: (app: App) => Promise<void>; check?: (app: A
     },
   },
   waypoint: {
-    act: async ({ page }) => page.getByRole('button', { name: 'Add a waypoint for cart' }).click(),
+    act: async ({ page }) => page.getByRole('button', { name: 'Add a waypoint for products' }).click(),
     check: async app => {
       await expect(app.pods('waypoint', 'Running')).toHaveCount(1);
       await expect(app.pods('waypoint').locator('.kl-envoy')).toHaveCount(0);
@@ -190,8 +196,8 @@ const STEPS: Record<string, { act?: (app: App) => Promise<void>; check?: (app: A
     },
     check: async app => {
       const card = app.page.getByTestId('compare');
-      await app.until(async () => (await app.pods('frontend', 'Running').count()) === 4, 10_000, '4 frontend pods');
-      // Sidecars: 4 frontend + 2 cart. Ambient: one ztunnel per computer + 1 waypoint.
+      await app.until(async () => (await app.pods('products', 'Running').count()) === 4, 10_000, '4 products pods');
+      // Sidecars: 4 products + 2 router. Ambient: one ztunnel per computer + 1 waypoint.
       const computers = await app.nodes().count();
       await expect(card).toContainText('6');
       await expect(card).toContainText(String(computers + 1));

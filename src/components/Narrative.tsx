@@ -109,7 +109,7 @@ function YamlCard({ sim, on }: { sim: SimState; on: NarrativeHandlers }) {
         <div style={{ color: 'var(--stark-ink-400)' }}># shop.yaml</div>
         {line(0, 'kind: Deployment')}
         {line(0, 'metadata:')}
-        {line(2, 'name: frontend')}
+        {line(2, 'name: products')}
         {line(0, 'spec:')}
         {line(
           2,
@@ -128,8 +128,8 @@ function YamlCard({ sim, on }: { sim: SimState; on: NarrativeHandlers }) {
           { display: 'flex', alignItems: 'center', gap: 6, margin: '3px 0' },
         )}
         {line(2, 'template:')}
-        {line(4, 'labels: { app: frontend }')}
-        {line(4, 'image: shop/frontend:1.4')}
+        {line(4, 'labels: { app: products }')}
+        {line(4, 'image: shop/products:1.4')}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <Pulsing on={dirty}>
@@ -143,7 +143,7 @@ function YamlCard({ sim, on }: { sim: SimState; on: NarrativeHandlers }) {
 
 /** Live cost of meshing the same app with sidecars vs ambient. */
 function CompareCard({ sim }: { sim: SimState }) {
-  const appPods = sim.pods.filter(p => p.owner && (p.app === 'frontend' || p.app === 'cart') && p.phase !== 'Terminating').length;
+  const appPods = sim.pods.filter(p => p.owner && (p.app === 'products' || p.app === 'router') && p.phase !== 'Terminating').length;
   const nodes = sim.nodes.filter(n => n.on).length;
   const waypoints = sim.waypoint ? 1 : 0;
   const head: CSSProperties = { ...kicker, letterSpacing: '0.06em' };
@@ -262,7 +262,7 @@ export function Narrative({ sim: s, info, infoPinned, infoStamp, on }: Props) {
         )}
         {B.act === 'waypoint' && !s.waypoint && (
           <Pulsing on={actPulse}>
-            <Button onClick={on.addWaypoint}>Add a waypoint for cart</Button>
+            <Button onClick={on.addWaypoint}>Add a waypoint for products</Button>
           </Pulsing>
         )}
         {B.act === 'hpa' && (

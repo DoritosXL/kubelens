@@ -23,7 +23,7 @@ export function makePod(
   node: string | null,
   phase: Phase,
   now: number,
-  app: AppName = 'frontend',
+  app: AppName = 'products',
   mesh = false,
 ): Pod {
   return { id: `${app}-${rid()}`, app, mesh, owner, node, phase, t: now, failed: false, ip: node ? podIp(node) : null };
@@ -41,7 +41,7 @@ export function initialState(now = Date.now()): SimState {
     nodeSeq: 1,
     pods: [],
     deps: null,
-    cartDeps: null,
+    routerDeps: null,
     acts: {},
     istio: false,
     inject: false,
@@ -215,8 +215,8 @@ function tick(s: SimState, now: number): SimState {
 
   // Deployment controllers.
   const wanted: Array<[AppName, number | null]> = [
-    ['frontend', deps],
-    ['cart', s.cartDeps],
+    ['products', deps],
+    ['router', s.routerDeps],
     ['waypoint', s.waypoint ? 1 : null],
   ];
   wanted.forEach(([app, want]) => {
@@ -320,10 +320,10 @@ function goTo(s: SimState, b: number, now: number): SimState {
       deps == null ||
       b <= at('break') ||
       (b >= at('moving') && b <= at('yaml')) ||
-      b >= at('cart');
+      b >= at('router');
     if (reset) deps = 3;
   }
-  if (b < at('cart')) pods = pods.filter(p => p.app === 'frontend');
+  if (b < at('router')) pods = pods.filter(p => p.app === 'products');
   // Sidecars exist from "Talking through proxies" until the switch to ambient.
   const sidecars = b >= at('proxies') && b <= at('ambient');
   pods = pods.map(p => ({ ...p, mesh: sidecars && p.owner && p.app !== 'waypoint' }));
@@ -349,7 +349,7 @@ function goTo(s: SimState, b: number, now: number): SimState {
     hpa: b === at('hpa') || b === at('mesh-ready'),
     hpaAt: now,
     levelChanged: false,
-    cartDeps: b >= at('cart') ? 2 : null,
+    routerDeps: b >= at('router') ? 2 : null,
     istio: b > at('istio'),
     inject: b > at('sidecar') && b <= at('ambient'),
     mtls: b > at('strict'),
