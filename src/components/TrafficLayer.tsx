@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { SPAWN_MS } from '../config';
-import { chainPath, hopPath, svcToPod, visitPath, visitorToSvc, type Geometry, type Point } from '../sim/geometry';
-import { SPEED_FACTOR } from '../sim/sim';
+import { chainPath, hopPath, podToSvc, svcToPod, visitPath, visitorToSvc, type Geometry, type Point } from '../sim/geometry';
+import { SPEED_FACTOR, isReady, isWarming } from '../sim/sim';
 import type { AppName, Pod, SimState } from '../sim/types';
+import { APPS } from '../story/palette';
 
 type ReqKind = 'visit' | 'plain' | 'mtls' | 'blocked';
 
@@ -46,7 +47,7 @@ export function TrafficLayer({ geo, sim, fit, hits, hidden }: Props) {
   const rr = useRef<Partial<Record<AppName, number>>>({});
   const last = useRef<Record<string, number>>({});
   /** Calls products makes to router, each one when a visit lands on it. */
-  const followUps = useRef<Array<{ at: number; from: string }>>([]);
+  const followUps = useRef<Array<{ at: number; from: string; to: 'router' | 'leaves' }>>([]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -61,7 +62,8 @@ export function TrafficLayer({ geo, sim, fit, hits, hidden }: Props) {
       const fresh: Request[] = [];
 
       const pick = (app: AppName): Pod | null => {
-        const ready = s.pods.filter(p => p.app === app && p.phase === 'Running' && g.pods[p.id]);
+        // Pods behind a probe that haven't passed it get nothing.
+        const ready = s.pods.filter(p => p.app === app && isReady(p, s, now) && g.pods[p.id]);
         if (!ready.length) return null;
         rr.current[app] = ((rr.current[app] ?? 0) + 1) % ready.length;
         return ready[rr.current[app]!];
@@ -73,58 +75,77 @@ export function TrafficLayer({ geo, sim, fit, hits, hidden }: Props) {
         if (r) fresh.push({ id: ++nextRequestId, born: now, ...r });
       };
 
-      const ps = g.svc.products;
       const rs = g.svc.router;
+      const fs = g.svc.frontend;
       const vgap = s.hpa ? VISIT_GAP[s.level] : 650;
-      // Visitors call products directly until there is a router in front of it.
-      const entry: AppName = s.routerDeps && rs ? 'router' : 'products';
-      const es = entry === 'router' ? rs : ps;
+      // Visitors reach whatever sits in front: products alone, then the router, then the frontend.
+      const entry: AppName = s.frontendDeps != null && fs ? 'frontend' : s.routerDeps != null && rs ? 'router' : 'products';
+      const es = g.svc[entry];
+      const leaves: Array<'products' | 'reviews'> = s.reviewsDeps != null ? ['products', 'reviews'] : ['products'];
 
       if (g.visitor && es)
         send('visit', vgap, () => {
           const p = pick(entry);
           if (!p) return null;
           hits.current[p.id] = now + 1400 * k;
-          // To answer the visitor, the router asks products for the title and
-          // price as soon as the query reaches it.
-          if (entry === 'router') followUps.current.push({ at: now + 1400 * k, from: p.id });
+          // As soon as the visit lands, the pod asks the next service in line.
+          if (entry !== 'products') followUps.current.push({ at: now + 1400 * k, from: p.id, to: entry === 'frontend' ? 'router' : 'leaves' });
           return { dur: 1400 * k, kind: 'visit', d: visitPath(g.visitor!, es, g.pods[p.id], g.ingress) };
         });
 
       const due = followUps.current.filter(c => c.at <= now);
       followUps.current = followUps.current.filter(c => c.at > now);
-      const askProducts = (from: string): Omit<Request, 'id' | 'born'> | null => {
-        if (!ps) return null;
-        const f = s.pods.find(q => q.id === from && q.phase === 'Running' && g.pods[q.id]);
-        const p = pick('products');
-        if (!f || !p) return null;
+      const zt = (node: string | null) => (node ? g.zt[node] : undefined);
+      /** One call from a pod to a Service, landing on one of its pods (or refused). */
+      const ask = (app: AppName, from: Pod, refuse = false): { req: Omit<Request, 'id' | 'born'>; to: Pod | null } | null => {
+        const sv = g.svc[app];
+        if (!sv) return null;
+        const p = pick(app);
+        // Nothing behind the Service: the call goes nowhere.
+        if (!p) return { req: { dur: 900 * k, kind: 'blocked', d: podToSvc(g.pods[from.id], sv) }, to: null };
+        // No probe and still filling its cache: the call arrives and fails.
+        const failing = isWarming(p, s, now);
         if (!s.ambient) {
-          hits.current[p.id] = now + 1500 * k;
-          return { dur: 1500 * k, kind: f.mesh && p.mesh ? 'mtls' : 'plain', d: hopPath(g.pods[f.id], ps, g.pods[p.id]) };
+          if (!refuse && !failing) hits.current[p.id] = now + 1500 * k;
+          const kind = refuse || failing ? 'blocked' : from.mesh && p.mesh ? 'mtls' : 'plain';
+          return { req: { dur: 1500 * k, kind, d: hopPath(g.pods[from.id], sv, g.pods[p.id]) }, to: refuse || failing ? null : p };
         }
         // Ambient: out through the source node's ztunnel, via the waypoint if
-        // products has one, and in through the destination node's ztunnel.
-        const zt = (node: string | null) => (node ? g.zt[node] : undefined);
-        const wp = s.waypoint ? s.pods.find(q => q.app === 'waypoint' && q.phase === 'Running' && g.pods[q.id]) : undefined;
-        const stops = [g.pods[f.id], zt(f.node), { x: ps.x, y: ps.b }, wp && g.pods[wp.id], zt(p.node), g.pods[p.id]].filter(
+        // products has one, and in through the destination node's ztunnel,
+        // which is where a refused call stops.
+        const wp =
+          app === 'products' && s.waypoint ? s.pods.find(q => q.app === 'waypoint' && q.phase === 'Running' && g.pods[q.id]) : undefined;
+        const stops = [g.pods[from.id], zt(from.node), { x: sv.x, y: sv.b }, wp && g.pods[wp.id], zt(p.node), !refuse && g.pods[p.id]].filter(
           (x): x is Point => !!x,
         );
         const dur = (wp ? 2300 : 1900) * k;
+        if (refuse) return { req: { dur, kind: 'blocked', d: chainPath(stops) }, to: null };
+        if (failing) return { req: { dur, kind: 'blocked', d: chainPath([...stops, g.pods[p.id]]) }, to: null };
         hits.current[p.id] = now + dur;
         if (wp) hits.current[wp.id] = now + dur * 0.6;
-        return { dur, kind: 'mtls', d: chainPath(stops) };
+        return { req: { dur, kind: 'mtls', d: chainPath(stops) }, to: p };
       };
       for (const c of due) {
-        const r = askProducts(c.from);
-        if (r) fresh.push({ id: ++nextRequestId, born: now, ...r });
+        const f = s.pods.find(q => q.id === c.from && q.phase === 'Running' && g.pods[q.id]);
+        if (!f) continue;
+        for (const app of c.to === 'router' ? (['router'] as const) : leaves) {
+          const r = ask(app, f);
+          if (!r) continue;
+          fresh.push({ id: ++nextRequestId, born: now, ...r.req });
+          // The router, once reached, asks the services behind it.
+          if (app === 'router' && r.to) followUps.current.push({ at: now + r.req.dur, from: r.to.id, to: 'leaves' });
+        }
       }
-      if (ps && s.curl)
+      // The test pod: plain calls to products in the mTLS beats, later calls straight to the router.
+      const target: AppName = s.frontendDeps != null ? 'router' : 'products';
+      if (g.svc[target] && s.curl)
         send('curl', 1200, () => {
           const u = s.pods.find(p => p.app === 'curl' && p.phase === 'Running' && g.pods[p.id]);
-          const p = pick('products');
-          if (!u || !p) return null;
-          if (!s.mtls) hits.current[p.id] = now + 1500 * k;
-          return { dur: 1500 * k, kind: s.mtls ? 'blocked' : 'plain', d: hopPath(g.pods[u.id], ps, g.pods[p.id]) };
+          if (!u) return null;
+          // Strict mTLS refuses it with sidecars (it has none); in ambient ztunnel
+          // gives it an identity, so only the frontend-only rule stops it.
+          const refused = (s.mtls && s.inject) || (target === 'router' && s.authz && s.istio) || (target === 'products' && s.mtls && !s.ambient);
+          return ask(target, u, refused)?.req ?? null;
         });
 
       setReqs(prev => {
@@ -145,7 +166,7 @@ export function TrafficLayer({ geo, sim, fit, hits, hidden }: Props) {
         lines.push({
           key: app + p.id,
           d: svcToPod(sv, geo.pods[p.id]),
-          stroke: app === 'router' ? 'var(--stark-purple-500)' : 'var(--stark-ink-400)',
+          stroke: app === 'products' ? 'var(--stark-ink-400)' : APPS[app as AppName].c,
           opacity: 0.4,
         }),
       );
@@ -154,7 +175,8 @@ export function TrafficLayer({ geo, sim, fit, hits, hidden }: Props) {
   if (wp && geo.svc.products)
     lines.push({ key: 'waypoint', d: svcToPod(geo.svc.products, geo.pods[wp.id]), stroke: 'var(--stark-ink-800)', opacity: 0.5 });
   // Paused traffic hides the visitors, and their line with them.
-  const entrySvc = sim.routerDeps && geo.svc.router ? geo.svc.router : geo.svc.products;
+  const entrySvc =
+    sim.frontendDeps != null && geo.svc.frontend ? geo.svc.frontend : sim.routerDeps != null && geo.svc.router ? geo.svc.router : geo.svc.products;
   if (sim.traffic && sim.animations && geo.visitor && entrySvc)
     lines.push({ key: 'visitor', d: visitorToSvc(geo.visitor, entrySvc, geo.ingress), stroke: 'var(--stark-ink-400)', opacity: 0.5 });
 

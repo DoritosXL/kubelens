@@ -12,6 +12,19 @@ export interface AppColors {
 
 export const APPS: Record<AppName, AppColors> = {
   products: { c: 'var(--stark-blue-500)', soft: 'var(--stark-blue-50)', dark: 'var(--stark-blue-700)', ip: '10.96.0.12' },
+  reviews: {
+    c: 'var(--stark-orange-500)',
+    soft: 'color-mix(in oklab, var(--stark-orange-500) 12%, var(--surface-raised))',
+    dark: 'var(--stark-orange-600)',
+    ip: '10.96.0.47',
+  },
+  // Teal: the palette's spare colours already mean something (green: encrypted, red: errors).
+  frontend: {
+    c: 'color-mix(in oklab, var(--stark-green-500) 55%, var(--stark-blue-500))',
+    soft: 'color-mix(in oklab, var(--stark-green-500) 10%, var(--surface-raised))',
+    dark: 'color-mix(in oklab, var(--stark-green-600) 60%, var(--stark-blue-700))',
+    ip: '10.96.0.80',
+  },
   router: {
     c: 'var(--stark-purple-500)',
     soft: 'color-mix(in oklab, var(--stark-purple-500) 12%, var(--surface-raised))',

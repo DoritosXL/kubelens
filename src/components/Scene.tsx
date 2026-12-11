@@ -3,8 +3,8 @@ import { Button } from 'dstark';
 import { MAX_NODES } from '../config';
 import { BEATS, at } from '../story/beats';
 import { APPS, NO_RING, pulse } from '../story/palette';
-import { HPA_MAX, HPA_MIN, HPA_TARGET, LOAD } from '../sim/sim';
-import type { AppName, ComponentKey, SimState } from '../sim/types';
+import { HPA_MAX, HPA_MIN, HPA_TARGET, LOAD, isWarming, pageState } from '../sim/sim';
+import type { AppName, ComponentKey, Pod, SimState } from '../sim/types';
 import { NodeMonitor } from './NodeMonitor';
 import { LiveToggle } from './LiveToggle';
 import { pressable } from '../hooks/pressable';
@@ -55,6 +55,25 @@ export function Scene({ sim: s, now, outline, isHit, on }: Props) {
   };
   const pending = s.pods.filter(p => !p.node && p.phase !== 'Terminating');
   const running = s.pods.filter(p => p.owner && p.app === 'products' && p.phase === 'Running').length;
+  const versioned = b >= at('release');
+  const tag = (v: number) => `1.${v}`;
+  const tagOf = (p: Pod) =>
+    p.restarts > 0
+      ? { text: `↻${p.restarts}`, warn: true }
+      : versioned && p.app === 'products'
+        ? { text: tag(p.v), canary: p.v === s.canary }
+        : null;
+  const warmingOf = (p: Pod) => isWarming(p, s, now);
+  const failedWhy = s.pods.find(p => p.failed && p.why)?.why;
+  const owned = s.pods.filter(p => p.owner && p.app === 'products' && p.phase !== 'Terminating');
+  const updating = versioned && owned.some(p => p.v !== s.ver && p.v !== s.canary);
+  const onCanary = s.pods.filter(p => p.owner && p.app === 'products' && p.phase === 'Running' && p.v === s.canary).length;
+  const settled = running === s.deps && !updating;
+  const deployStatus = updating
+    ? `updating to ${tag(s.ver)}…`
+    : s.canary != null && onCanary
+      ? `canary: ${onCanary} of ${s.deps} on ${tag(s.canary)} · paused`
+      : `${running} of ${s.deps} running${running === s.deps ? (versioned ? ` · ${tag(s.ver)}` : '') : ' · fixing…'}`;
   // Pods only count as stuck once the scheduler found no room. Every new pod is
   // briefly pending, and showing the tile for that would reflow the whole grid.
   const stuck = pending.filter(p => p.failed).length;
@@ -67,7 +86,17 @@ export function Scene({ sim: s, now, outline, isHit, on }: Props) {
 
   // The Service visitors call sits on the right, nearest them (the router once
   // it exists), so their line never crosses another Service.
-  const services: Array<[AppName, string]> = [['products', 'service'], ...(s.routerDeps ? [['router', 'service:router'] as [AppName, string]] : [])];
+  // The router goes last, nearest the visitors who call it.
+  const services: Array<[AppName, string]> = [
+    ['products', 'service'],
+    ...(s.reviewsDeps != null ? [['reviews', 'service:reviews'] as [AppName, string]] : []),
+    ...(s.routerDeps != null ? [['router', 'service:router'] as [AppName, string]] : []),
+    ...(s.frontendDeps != null ? [['frontend', 'service:frontend'] as [AppName, string]] : []),
+  ];
+  // Three Services don't fit with their IPs; by then the IP has made its point (it's in the hover).
+  const svcIps = services.length < 3;
+  // Before server rendering, a first visit shows an empty page while the browser builds it.
+  const page = b === at('empty') ? 'loading' : pageState(s);
   const cpChips = [...CP, ...(s.istio ? [['istiod', 'istiod'] as [ComponentKey, string]] : [])];
 
   const column = hasVisitorColumn(s);
@@ -166,9 +195,9 @@ export function Scene({ sim: s, now, outline, isHit, on }: Props) {
             </div>
 
             {b >= at('deployment') && s.deps != null && (
-              <div data-explain="deployment" className="stark-chalk" style={{ ...card, outline: outline('deployment') }}>
+              <div data-explain={s.rollout ? 'rollout' : 'deployment'} className="stark-chalk" style={{ ...card, outline: outline(s.rollout ? 'rollout' : 'deployment') }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                  <span style={cardTitle}>Deployment</span>
+                  <span style={cardTitle}>{s.rollout ? 'Rollout' : 'Deployment'}</span>
                   <span style={{ fontFamily: 'var(--font-mono)', fontSize: 13, color: 'var(--fg-3)' }}>products</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -186,8 +215,8 @@ export function Scene({ sim: s, now, outline, isHit, on }: Props) {
                   </div>
                   <span style={{ fontSize: 14, color: 'var(--fg-2)' }}>copies running</span>
                 </div>
-                <div style={{ fontSize: 13, color: running === s.deps ? 'var(--stark-green-600)' : 'var(--stark-orange-600)' }}>
-                  {running} of {s.deps} running{running === s.deps ? '' : ' · fixing…'}
+                <div data-testid="deploy-status" style={{ fontSize: 13, color: settled ? 'var(--stark-green-600)' : 'var(--stark-orange-600)' }}>
+                  {deployStatus}
                 </div>
               </div>
             )}
@@ -248,7 +277,15 @@ export function Scene({ sim: s, now, outline, isHit, on }: Props) {
               outlineOffset: 2,
             }}
           >
-            <span style={{ fontSize: 13, color: 'var(--fg-3)' }}>waiting</span>
+            <span style={{ fontSize: 13, color: 'var(--fg-3)' }}>
+              waiting
+              {b >= at('requests') && failedWhy && (
+                <span data-testid="wait-why" style={{ color: 'var(--stark-orange-600)' }}>
+                  {' · '}
+                  {failedWhy === 'room' ? 'no free slot' : `not enough ${failedWhy === 'cpu' ? 'CPU' : 'memory'} on any computer`}
+                </span>
+              )}
+            </span>
             {pending.map(p => {
               const key = `pending:${p.id}`;
               const P = APPS[p.app];
@@ -303,10 +340,17 @@ export function Scene({ sim: s, now, outline, isHit, on }: Props) {
                 }}
               >
                 <span style={{ width: 9, height: 9, borderRadius: 2, background: APPS[app].c }} />
-                <span style={{ fontWeight: 800, fontSize: 15 }}>Service</span>
+                {/* Four don't fit with the word; the colour and the hover still say what they are. */}
+                {services.length < 4 && <span style={{ fontWeight: 800, fontSize: 15 }}>Service</span>}
                 <span style={{ fontFamily: 'var(--font-mono)', fontSize: 13 }}>
-                  {app} · {APPS[app].ip}
+                  {app}
+                  {svcIps && ` · ${APPS[app].ip}`}
                 </span>
+                {app === 'router' && s.authz && (
+                  <span data-explain="authz" className="kl-badge" style={{ outline: outline('authz') }}>
+                    frontend only
+                  </span>
+                )}
               </div>
             ))}
           </div>
@@ -337,6 +381,9 @@ export function Scene({ sim: s, now, outline, isHit, on }: Props) {
               onPower={on.power}
               onDeletePod={on.deletePod}
               outline={outline}
+              tagOf={tagOf}
+              warmingOf={warmingOf}
+              meters={b >= at('requests')}
             />
           ))}
           {addable && (
@@ -355,8 +402,17 @@ export function Scene({ sim: s, now, outline, isHit, on }: Props) {
       </div>
       {column && (
         <aside data-explain="visitor" className="kl-visitors" style={{ outline: s.animations ? outline('visitor') : NO_RING }}>
-          <div className="kl-visitors__screen">
+          <div className="kl-visitors__screen" data-page={page}>
             <div className="kl-visitors__bar" />
+            {page === 'error' ? (
+              <span className="kl-page__error">error</span>
+            ) : (
+              <div className="kl-page">
+                <i className="kl-page__title" />
+                <i className="kl-page__price" />
+                {s.reviewsDeps != null && <i className="kl-page__reviews" />}
+              </div>
+            )}
           </div>
           <span className="kl-visitors__label">visitors</span>
         </aside>

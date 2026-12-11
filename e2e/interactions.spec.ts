@@ -208,3 +208,48 @@ test.describe('keyboard', () => {
     await expect(page.getByRole('button', { name: 'Power node-1' })).toHaveAttribute('aria-disabled', 'true');
   });
 });
+
+test.describe('extra goals', () => {
+  test('scaling products to zero completes a goal, and it stays done after a reload', async ({ app, page }) => {
+    await app.jumpTo('Many moving parts');
+    const goal = page.locator('[data-goal="critical"]');
+    await expect(goal).toHaveAttribute('data-done', 'false');
+    for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Fewer products copies' }).click();
+    await expect(page.getByTestId('copies-products')).toHaveText('0');
+    await app.until(async () => (await goal.getAttribute('data-done')) === 'true', 10_000, 'the goal');
+    await expect(page.locator('.kl-visitors__screen')).toHaveAttribute('data-page', 'error');
+    await expect(page.getByTestId('goals')).toContainText('1 of 3');
+
+    await page.reload();
+    await app.wait(600);
+    await expect(page.locator('[data-goal="critical"]')).toHaveAttribute('data-done', 'true');
+  });
+});
+
+test.describe('the end', () => {
+  test('“Try it” jumps back to a chapter’s extra goals', async ({ app, page }) => {
+    await app.jumpTo('That’s the course');
+    await page.getByTestId('recap').getByRole('button', { name: 'Try it' }).first().click();
+    await app.wait(600);
+    await expect(app.kicker).toHaveText('Many moving parts');
+    await expect(page.getByTestId('goals')).toBeVisible();
+  });
+
+  test('the playground switches the mesh and its rules', async ({ app, page }) => {
+    await app.jumpTo('Playground');
+    const pg = page.getByTestId('playground');
+    await expect(page.locator('.kl-ztunnel').first()).toBeVisible();
+
+    // Sidecars: every app pod restarts with an envoy, and the waypoint rule needs ambient.
+    await pg.getByRole('tab', { name: 'Sidecars' }).click();
+    await app.until(async () => (await page.locator('.kl-envoy').count()) === 9, 30_000, 'sidecars everywhere');
+    await expect(page.locator('.kl-ztunnel')).toHaveCount(0);
+    await expect(pg.getByRole('button', { name: 'Waypoint' })).toBeDisabled();
+
+    // Off: the sidecars go again, and rules that need a mesh can't be switched on.
+    await pg.getByRole('tab', { name: 'Off' }).click();
+    await app.until(async () => (await page.locator('.kl-envoy').count()) === 0, 30_000, 'no sidecars');
+    await expect(pg.getByRole('button', { name: 'Strict mTLS' })).toBeDisabled();
+    await expect(page.locator('[data-explain="authz"]')).toHaveCount(0);
+  });
+});

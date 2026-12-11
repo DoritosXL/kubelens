@@ -5,6 +5,8 @@ const PORT = 5299;
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
+  // Locally, at most 4 browsers at once instead of one per CPU core.
+  workers: process.env.CI ? undefined : 4,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: [['list']],

@@ -1,5 +1,7 @@
-export type Phase = 'Pending' | 'ContainerCreating' | 'Running' | 'Terminating' | 'Unknown';
-export type AppName = 'products' | 'router' | 'curl' | 'waypoint';
+export type Phase = 'Pending' | 'ContainerCreating' | 'Running' | 'CrashLoopBackOff' | 'Terminating' | 'Unknown';
+export type AppName = 'products' | 'reviews' | 'router' | 'frontend' | 'curl' | 'waypoint';
+/** Apps a Deployment runs, which the goals card can scale. */
+export type ScalableApp = 'products' | 'reviews' | 'router' | 'frontend';
 export type Level = 'Quiet' | 'Busy' | 'Rush';
 export type Speed = 'Slow' | 'Normal' | 'Fast';
 
@@ -15,8 +17,21 @@ export interface Pod {
   /** When the pod entered its current phase. */
   t: number;
   ip: string | null;
+  /** Image version, as the minor of 1.x: 4 means shop/products:1.4. */
+  v: number;
   /** Scheduler tried and found no room. */
   failed: boolean;
+  /** What was missing when it found no room. */
+  why: 'room' | 'cpu' | 'memory' | null;
+  /** Requests: millicores of CPU and MiB of memory set aside for it. */
+  cpu: number;
+  mem: number;
+  /** Memory limit in MiB (null: none). */
+  limit: number | null;
+  /** Has a readiness probe. */
+  probe: boolean;
+  /** Times its container was killed and restarted. */
+  restarts: number;
 }
 
 export interface Node {
@@ -71,4 +86,41 @@ export interface SimState {
   speed: Speed;
   /** Display preference: animate requests as moving dots (off: still arrows). */
   animations: boolean;
+  /** reviews Deployment replicas (null: not deployed yet). */
+  reviewsDeps: number | null;
+  /** The router answers without reviews when reviews is down. */
+  optional: boolean;
+  /** Server-side rendering frontend replicas (null: the browser renders). */
+  frontendDeps: number | null;
+  /** AuthorizationPolicy: only the frontend may call the router. */
+  authz: boolean;
+  /** reviews' container settings as applied, and as being edited. */
+  rspec: ReviewsSpec;
+  rdraft: ReviewsSpec;
+  /** reviews pod template generation: applying or restarting bumps it. */
+  rgen: number;
+  /** reviews needs time to fill its cache after starting. */
+  warmup: boolean;
+  /** Extra goals completed (ids from story/goals). */
+  goals: string[];
+  /** Version products runs (minor of 1.x). */
+  ver: number;
+  /** Argo Rollouts manages products instead of a Deployment. */
+  rollout: boolean;
+  /** Version on a paused canary step: one copy runs it, the rest run `ver`. */
+  canary: number | null;
+  /** What the user did with the canary. */
+  decision: 'promote' | 'abort' | null;
+}
+
+/** The reviews container's resources and probe, as in reviews.yaml. */
+export interface ReviewsSpec {
+  /** CPU request, millicores. */
+  cpu: number;
+  /** Memory request, MiB. */
+  mem: number;
+  /** Memory limit, MiB (null: none). */
+  limit: number | null;
+  /** Readiness probe. */
+  probe: boolean;
 }

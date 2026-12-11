@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ACTION_SETTLE_MS, PATH_DELAY_MS, SLIDE_MS, TICK_MS } from './config';
+import { ACTION_SETTLE_MS, PATH_DELAY_MS, SLIDE_MS, TICK_MS, TRAVEL_IN_MS, TRAVEL_OUT_MS } from './config';
 import { Menu } from './components/Menu';
 import { Narrative, type NarrativeHandlers } from './components/Narrative';
 import { NextMarker } from './components/NextMarker';
@@ -42,8 +42,8 @@ export function App() {
 
   // Pick up where you left off after a refresh.
   useEffect(
-    () => saveProgress({ beat: sim.beat, seen: sim.seen, speed: sim.speed, animations: sim.animations }),
-    [sim.beat, sim.seen, sim.speed, sim.animations],
+    () => saveProgress({ beat: sim.beat, seen: sim.seen, speed: sim.speed, animations: sim.animations, goals: sim.goals }),
+    [sim.beat, sim.seen, sim.speed, sim.animations, sim.goals],
   );
 
   // Latest values for timers and listeners.
@@ -51,14 +51,16 @@ export function App() {
   latest.current = { sim, fit, travel };
 
   /** Fit the scene to the stage, pick the layout, and read traffic anchors. */
-  const measure = useCallback(() => {
+  const measure = useCallback((fitOnly = false) => {
     const root = rootRef.current;
     const scene = sceneRef.current;
     const stage = stageRef.current;
     if (!root || !scene || !stage) return;
     const { sim: s, fit: cur, travel: tr } = latest.current;
 
-    if (tr) return;
+    // Mid-travel the scene is moved, so only its size can be trusted (the
+    // arriving position is a pure translate, which doesn't change size).
+    if (tr && !fitOnly) return;
 
     const r = scene.getBoundingClientRect();
     const natH = r.height / cur;
@@ -69,6 +71,7 @@ export function App() {
     const max = s.beat === 0 ? 1.5 : 1.15;
     const f = Math.max(0.3, Math.min(max, ah / natH, aw / natW));
     if (natH > 0 && Math.abs(f - cur) > 0.04) setFit(f);
+    if (fitOnly) return;
 
     setGeo(s.beat >= at('service') ? measureGeometry(root) : null);
     inspect.prune(key => !!root.querySelector(`[data-explain="${CSS.escape(key)}"]`));
@@ -127,9 +130,16 @@ export function App() {
     window.setTimeout(() => {
       goTo(latest.current.sim.beat + 1);
       setTravel('in');
-      window.setTimeout(() => setTravel(null), 40);
-    }, 420);
-  }, [goTo]);
+      // Wait until the new beat has painted in its starting spot, size it to
+      // the stage, then let it glide in, so it doesn't re-zoom mid-motion.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          measure(true);
+          setTravel(null);
+        }),
+      );
+    }, TRAVEL_OUT_MS);
+  }, [goTo, measure]);
 
   // Keyboard: → next, ← back, Esc unpin/close; Esc×3 or Konami unlocks every beat.
   useEffect(() => {
@@ -190,6 +200,21 @@ export function App() {
       requireMtls: () => dispatch({ type: 'requireMtls', now: Date.now() }),
       enableAmbient: () => dispatch({ type: 'enableAmbient', now: Date.now() }),
       addWaypoint: () => dispatch({ type: 'addWaypoint', now: Date.now() }),
+      setReplicas: (app, delta) => dispatch({ type: 'setReplicas', app, delta }),
+      setRDraft: patch => dispatch({ type: 'setRDraft', patch }),
+      applyReviews: () => dispatch({ type: 'applyReviews', now: Date.now() }),
+      restartReviews: () => dispatch({ type: 'restartReviews', now: Date.now() }),
+      play: patch => dispatch({ type: 'play', patch }),
+      jumpTo: beat => goTo(beat),
+      deployFrontend: () => dispatch({ type: 'deployFrontend', now: Date.now() }),
+      allowOnlyFrontend: () => dispatch({ type: 'allowOnlyFrontend', now: Date.now() }),
+      deployReviews: () => dispatch({ type: 'deployReviews', now: Date.now() }),
+      breakReviews: () => dispatch({ type: 'breakReviews', now: Date.now() }),
+      makeOptional: () => dispatch({ type: 'makeOptional', now: Date.now() }),
+      release: () => dispatch({ type: 'release', now: Date.now() }),
+      startCanary: () => dispatch({ type: 'startCanary', now: Date.now() }),
+      promote: () => dispatch({ type: 'promote', now: Date.now() }),
+      abort: () => dispatch({ type: 'abort', now: Date.now() }),
       setLevel: level => dispatch({ type: 'setLevel', level }),
       setDraft: delta => dispatch({ type: 'setDraft', delta }),
       apply: () => dispatch({ type: 'apply', now: Date.now() }),
@@ -212,10 +237,10 @@ export function App() {
 
   const cam: [string, number, string] =
     travel === 'out'
-      ? ['translate(-70px, -30px) scale(0.96)', 0.25, 'transform 420ms var(--ease-in-out), opacity 420ms']
+      ? ['translate(-36px, -14px) scale(0.98)', 0, `transform ${TRAVEL_OUT_MS}ms cubic-bezier(0.4, 0, 1, 1), opacity ${TRAVEL_OUT_MS}ms`]
       : travel === 'in'
-        ? ['translate(70px, 30px) scale(1.03)', 0.25, 'none']
-        : ['none', 1, 'transform 700ms var(--ease-out), opacity 600ms'];
+        ? ['translate(36px, 14px)', 0, 'none']
+        : ['none', 1, `transform ${TRAVEL_IN_MS}ms var(--ease-out), opacity ${TRAVEL_IN_MS * 0.75}ms var(--ease-out)`];
 
 
   return (
@@ -234,7 +259,7 @@ export function App() {
         <div
           ref={sceneRef}
           className="kl-scene"
-          style={{ zoom: fit, transform: cam[0], opacity: cam[1], transition: cam[2] }}
+          style={{ zoom: fit, transform: cam[0], opacity: cam[1], transition: cam[2], willChange: 'transform, opacity' }}
         >
           <Scene sim={sim} now={now} outline={outline} isHit={isHit} on={sceneHandlers} />
         </div>

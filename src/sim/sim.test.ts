@@ -37,6 +37,15 @@ group('story', () => {
     });
   });
 
+  it('every beat links to official docs', async () => {
+    const { DOCS } = await import('../story/docs');
+    expect(Object.keys(DOCS).sort()).toEqual(BEATS.map(b => b.id).sort());
+    Object.values(DOCS).flat().forEach(([label, url]) => {
+      expect(label).toBeTruthy();
+      expect(url).toMatch(/^https:\/\//);
+    });
+  });
+
   it('ignores out-of-range beats', () => {
     const s = initialState(T0);
     expect(reducer(s, { type: 'goTo', beat: -1, now: T0 })).toBe(s);
@@ -216,7 +225,7 @@ group('progress', () => {
     const store = mem();
     saveProgress({ beat: at('visitors'), seen: at('hpa'), speed: 'Fast', animations: false }, store);
     const p = loadProgress(store);
-    expect(p).toEqual({ beat: at('visitors'), seen: at('hpa'), speed: 'Fast', animations: false });
+    expect(p).toEqual({ beat: at('visitors'), seen: at('hpa'), speed: 'Fast', animations: false, goals: [] });
     const s = bootState(p, T0);
     expect(s).toMatchObject({ beat: at('visitors'), seen: at('hpa'), speed: 'Fast', animations: false, deps: 3 });
   });
@@ -231,6 +240,262 @@ group('progress', () => {
     let s = act(atBeat('visitors'), { type: 'setAnimations', on: false });
     s = act(s, { type: 'goTo', beat: at('unnoticed'), now: T0 });
     expect(s.animations).toBe(false);
+  });
+});
+
+group('more services', () => {
+  it('reviews: deploy it, break it, make it optional', async () => {
+    const { pageState } = await import('./sim');
+    let s = run(atBeat('reviews'), 4000);
+    expect(s.reviewsDeps).toBeNull();
+    s = act(s, { type: 'deployReviews', now: T0 + 4000 });
+    s = run(s, 5000, T0 + 4000);
+    expect(s.did).toBe(true);
+    expect(running(s, 'reviews')).toHaveLength(2);
+    expect(pageState(s)).toBe('ok');
+
+    s = act(s, { type: 'goTo', beat: at('cascade'), now: T0 + 9000 });
+    s = run(s, 4000, T0 + 9000);
+    s = act(s, { type: 'breakReviews', now: T0 + 13_000 });
+    s = run(s, 3000, T0 + 13_000);
+    expect(s.did).toBe(true);
+    expect(s.pods.filter(p => p.app === 'reviews')).toHaveLength(0);
+    expect(pageState(s)).toBe('error');
+
+    s = act(s, { type: 'goTo', beat: at('degrade'), now: T0 + 16_000 });
+    expect(pageState(s)).toBe('error');
+    s = act(s, { type: 'makeOptional', now: T0 + 16_000 });
+    expect(pageState(s)).toBe('partial');
+  });
+
+  it('extra goals: one copy, surviving a failure, products down', async () => {
+    const { pageState } = await import('./sim');
+    let s = run(atBeat('mesh-ready'), 5000);
+    expect(s.goals).toEqual([]);
+
+    // Two copies of reviews on different computers: switching one off keeps reviews up.
+    const host = running(s, 'reviews')[0].node!;
+    expect(running(s, 'reviews')[1].node).not.toBe(host);
+    s = act(s, { type: 'power', id: host, now: T0 + 5000 });
+    s = run(s, 600, T0 + 5000);
+    expect(s.goals).toEqual(['survive']);
+    expect(pageState(s)).toBe('ok');
+    s = act(s, { type: 'power', id: host, now: T0 + 5600 });
+    s = run(s, 4000, T0 + 5600);
+
+    // One copy: switching its computer off loses reviews for a while.
+    s = act(s, { type: 'setReplicas', app: 'reviews', delta: -1 });
+    s = run(s, 3000, T0 + 9600);
+    const only = running(s, 'reviews')[0].node!;
+    s = act(s, { type: 'power', id: only, now: T0 + 12_600 });
+    s = run(s, 600, T0 + 12_600);
+    expect(s.goals).toContain('one-copy');
+    expect(pageState(s)).toBe('partial');
+
+    // No products: optional reviews don't help.
+    s = act(s, { type: 'setReplicas', app: 'products', delta: -3 });
+    s = run(s, 3000, T0 + 13_200);
+    expect(s.goals).toContain('critical');
+    expect(pageState(s)).toBe('error');
+
+    // Completed goals survive moving between beats.
+    s = act(s, { type: 'goTo', beat: at('plain'), now: T0 + 20_000 });
+    expect(s.goals.sort()).toEqual(['critical', 'one-copy', 'survive']);
+  });
+
+  it('saves completed goals and drops unknown ones', () => {
+    const data: Record<string, string> = {};
+    const store = { getItem: (k: string) => data[k] ?? null, setItem: (k: string, v: string) => void (data[k] = v) };
+    saveProgress({ beat: 3, seen: 3, speed: 'Normal', animations: true, goals: ['survive', 'nope'] }, store);
+    expect(loadProgress(store)?.goals).toEqual(['survive']);
+  });
+
+  it('reviews only exists from its own beat on', () => {
+    expect(run(atBeat('by-name'), 4000).pods.some(p => p.app === 'reviews')).toBe(false);
+    expect(running(run(atBeat('istio'), 4000), 'reviews')).toHaveLength(2);
+  });
+});
+
+group('sizing it right', () => {
+  const rv = (s: SimState) => s.pods.filter(p => p.app === 'reviews' && p.phase !== 'Terminating');
+
+  it('a request no computer can meet stalls the update; the old pods keep serving', () => {
+    let s = run(atBeat('requests'), 5000);
+    expect(running(s, 'reviews')).toHaveLength(2);
+    s = act(s, { type: 'applyReviews', now: T0 + 5000 });
+    expect(s.acted).toBe(true);
+    s = run(s, 6000, T0 + 5000);
+    expect(s.did).toBe(true);
+    const waiting = s.pods.filter(p => p.app === 'reviews' && p.failed);
+    expect(waiting).toHaveLength(1); // one extra pod at a time, and it can't fit
+    expect(waiting[0]).toMatchObject({ why: 'cpu', cpu: 2500 });
+    expect(running(s, 'reviews')).toHaveLength(2);
+  });
+
+  it('right-sized requests let the update finish', () => {
+    let s = run(atBeat('right-size'), 6000);
+    expect(s.pods.some(p => p.app === 'reviews' && p.failed)).toBe(true);
+    s = act(s, { type: 'setRDraft', patch: { cpu: 400, mem: 512 } });
+    s = act(s, { type: 'applyReviews', now: T0 + 6000 });
+    expect(s.acted).toBe(true);
+    s = run(s, 20_000, T0 + 6000);
+    expect(s.did).toBe(true);
+    expect(rv(s).every(p => p.cpu === 400 && p.mem === 512 && p.phase === 'Running')).toBe(true);
+  });
+
+  it('a memory limit below the cache crash-loops, and without a probe the update breaks every pod', async () => {
+    const { pageState } = await import('./sim');
+    let s = run(atBeat('limits'), 6000);
+    s = act(s, { type: 'setRDraft', patch: { limit: 256 } });
+    s = act(s, { type: 'applyReviews', now: T0 + 6000 });
+    s = run(s, 15_000, T0 + 6000);
+    expect(s.did).toBe(true);
+    s = run(s, 15_000, T0 + 21_000);
+    expect(rv(s)).toHaveLength(2);
+    expect(rv(s).every(p => p.limit === 256 && p.restarts >= 1)).toBe(true);
+    expect(pageState(s)).toBe('partial'); // reviews is optional: pages load without it
+  });
+
+  it('a readiness probe keeps warming pods out and holds the update until they are ready', async () => {
+    const { isReady, isWarming } = await import('./sim');
+    let s = run(atBeat('readiness'), 6000);
+    s = act(s, { type: 'setRDraft', patch: { probe: true } });
+    s = act(s, { type: 'applyReviews', now: T0 + 6000 });
+    s = run(s, 2400, T0 + 6000);
+    const fresh = rv(s).find(p => p.probe && p.phase === 'Running')!;
+    expect(isWarming(fresh, s, T0 + 8400)).toBe(true);
+    expect(isReady(fresh, s, T0 + 8400)).toBe(false);
+    expect(rv(s).filter(p => !p.probe)).toHaveLength(2); // nothing old went yet
+    s = run(s, 20_000, T0 + 8400);
+    expect(s.did).toBe(true);
+    expect(rv(s).every(p => p.probe)).toBe(true);
+  });
+
+  it('the goals: waiting on memory, and fixing a crash loop', () => {
+    let s = run(atBeat('sized'), 6000);
+    s = act(s, { type: 'setRDraft', patch: { mem: 4096 } });
+    s = act(s, { type: 'applyReviews', now: T0 + 6000 });
+    s = run(s, 3000, T0 + 6000);
+    expect(s.goals).toContain('mem-wait');
+
+    s = act(s, { type: 'setRDraft', patch: { mem: 512, limit: 256 } });
+    s = act(s, { type: 'applyReviews', now: T0 + 9000 });
+    s = run(s, 8000, T0 + 9000);
+    expect(s.goals).toContain('crash-seen');
+    s = act(s, { type: 'setRDraft', patch: { limit: 768 } });
+    s = act(s, { type: 'applyReviews', now: T0 + 17_000 });
+    s = run(s, 30_000, T0 + 17_000);
+    expect(s.goals).toContain('crash-fix');
+  });
+});
+
+group('shipping changes', () => {
+  const versions = (s: SimState) => running(s).map(p => p.v).sort();
+  const alive = (s: SimState) => s.pods.filter(p => p.app === 'products' && p.phase !== 'Terminating');
+
+  it('a rolling update swaps every pod without dropping below the wanted copies', () => {
+    let s = run(atBeat('release'), 5000);
+    expect(versions(s)).toEqual([4, 4, 4, 4]);
+    s = act(s, { type: 'release', now: T0 + 5000 });
+    expect(s.acted).toBe(true);
+    for (let t = T0 + 5300; t <= T0 + 40_000; t += 300) {
+      s = reducer(s, { type: 'tick', now: t });
+      expect(running(s).length).toBeGreaterThanOrEqual(4);
+      expect(alive(s).length).toBeLessThanOrEqual(5);
+    }
+    expect(s.did).toBe(true);
+    expect(versions(s)).toEqual([5, 5, 5, 5]);
+  });
+
+  it('a canary runs one copy of the new version and waits', () => {
+    let s = run(atBeat('rollout'), 5000);
+    expect(s.rollout).toBe(true);
+    expect(versions(s)).toEqual([5, 5, 5, 5]);
+    s = act(s, { type: 'startCanary', now: T0 + 5000 });
+    s = run(s, 15_000, T0 + 5000);
+    expect(s.did).toBe(true);
+    expect(versions(s)).toEqual([5, 5, 5, 6]);
+  });
+
+  it('promote finishes the rollout, abort goes back', () => {
+    const start = run(atBeat('decide'), 8000);
+    expect(versions(start)).toEqual([5, 5, 5, 6]);
+
+    let p = act(start, { type: 'promote', now: T0 + 8000 });
+    p = run(p, 30_000, T0 + 8000);
+    expect(p).toMatchObject({ did: true, decision: 'promote', canary: null });
+    expect(versions(p)).toEqual([6, 6, 6, 6]);
+
+    let a = act(start, { type: 'abort', now: T0 + 8000 });
+    a = run(a, 30_000, T0 + 8000);
+    expect(a).toMatchObject({ did: true, decision: 'abort', canary: null });
+    expect(versions(a)).toEqual([5, 5, 5, 5]);
+  });
+
+  it('going back resets the version', () => {
+    let s = run(atBeat('decide'), 8000);
+    s = act(s, { type: 'goTo', beat: at('scale'), now: T0 + 8000 });
+    expect(s).toMatchObject({ ver: 4, canary: null, rollout: false });
+    expect(s.pods.every(p => p.v === 4)).toBe(true);
+  });
+});
+
+group('rendering on the server', () => {
+  it('the frontend goes in front, the router is locked down, and both are critical', async () => {
+    const { pageState } = await import('./sim');
+    let s = run(atBeat('ssr'), 5000);
+    expect(s.frontendDeps).toBeNull();
+    expect(s.canary).toBeNull(); // the canary is over: everything runs 1.6
+    expect(running(s).every(p => p.v === 6)).toBe(true);
+    s = act(s, { type: 'deployFrontend', now: T0 + 5000 });
+    s = run(s, 5000, T0 + 5000);
+    expect(s.did).toBe(true);
+    expect(running(s, 'frontend')).toHaveLength(2);
+
+    s = act(s, { type: 'goTo', beat: at('authz'), now: T0 + 10_000 });
+    s = run(s, 3000, T0 + 10_000);
+    expect(running(s, 'curl')).toHaveLength(1);
+    s = act(s, { type: 'allowOnlyFrontend', now: T0 + 13_000 });
+    expect(s.authz).toBe(true);
+
+    s = act(s, { type: 'goTo', beat: at('start-simple'), now: T0 + 14_000 });
+    s = run(s, 4000, T0 + 14_000);
+    expect(pageState(s)).toBe('ok');
+    s = act(s, { type: 'setReplicas', app: 'router', delta: -2 });
+    s = run(s, 3000, T0 + 18_000);
+    expect(pageState(s)).toBe('error');
+    expect(s.goals).toContain('router-down');
+    s = act(s, { type: 'setReplicas', app: 'frontend', delta: -2 });
+    s = run(s, 3000, T0 + 21_000);
+    expect(s.goals).toContain('frontend-down');
+  });
+
+  it('the whole cluster still fits on three computers', () => {
+    const s = run(atBeat('start-simple'), 6000);
+    expect(s.pods.filter(p => !p.node)).toHaveLength(0);
+  });
+});
+
+group('playground', () => {
+  it('only the playground takes direct changes', () => {
+    const before = atBeat('start-simple');
+    expect(act(before, { type: 'play', patch: { mtls: false } })).toBe(before);
+    const s = act(atBeat('playground'), { type: 'play', patch: { mtls: false } });
+    expect(s.mtls).toBe(false);
+  });
+
+  it('turning the mesh off takes its rules along and strips sidecars', async () => {
+    const { meshPatch } = await import('./sim');
+    let s = run(atBeat('playground'), 5000);
+    expect(s).toMatchObject({ ambient: true, authz: true, waypoint: true });
+    s = act(s, { type: 'play', patch: meshPatch('Sidecars') });
+    s = run(s, 40_000, T0 + 5000);
+    expect(s.pods.filter(p => p.owner && p.app !== 'waypoint').every(p => p.mesh)).toBe(true);
+    expect(s.pods.some(p => p.app === 'waypoint')).toBe(false);
+    s = act(s, { type: 'play', patch: meshPatch('Off') });
+    s = run(s, 40_000, T0 + 45_000);
+    expect(s).toMatchObject({ istio: false, mtls: false, authz: false });
+    expect(s.pods.some(p => p.mesh)).toBe(false);
   });
 });
 

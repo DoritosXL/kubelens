@@ -1,4 +1,4 @@
-import { PODS_PER_NODE } from '../config';
+import { NODE_CPU, NODE_MEM, PODS_PER_NODE } from '../config';
 import { pulse } from '../story/palette';
 import type { Node, Pod } from '../sim/types';
 import { PodChip } from './PodChip';
@@ -21,6 +21,10 @@ interface Props {
   onPower: (id: string) => void;
   onDeletePod: (id: string) => void;
   outline: (key: string) => string;
+  tagOf: (p: Pod) => { text: string; canary?: boolean; warn?: boolean } | null;
+  warmingOf: (p: Pod) => boolean;
+  /** CPU and memory requested on this computer, from "Sizing it right" on. */
+  meters: boolean;
 }
 
 /** A node drawn as a monitor (option 1a): its pods live on the screen. */
@@ -82,6 +86,8 @@ export function NodeMonitor(props: Props) {
                 pulseDelete={props.pulseDelete}
                 onDelete={props.onDeletePod}
                 outline={outline}
+                tag={props.tagOf(p)}
+                warming={props.warmingOf(p)}
               />
             ))}
             {Array.from({ length: slots - pods.length }, (_, j) => {
@@ -101,6 +107,7 @@ export function NodeMonitor(props: Props) {
               );
             })}
           </div>
+          {props.meters && n.on && <Meters pods={pods} />}
         </div>
         <div
           style={{
@@ -147,6 +154,28 @@ export function NodeMonitor(props: Props) {
           {!n.on ? 'off' : props.showCount ? `${pods.length} of ${PODS_PER_NODE}` : ''}
         </span>
       </div>
+    </div>
+  );
+}
+
+/** How much of the computer's CPU and memory its pods have asked for. */
+function Meters({ pods }: { pods: Pod[] }) {
+  const live = pods.filter(p => p.phase !== 'Terminating');
+  const rows: Array<[string, number, string]> = [
+    ['cpu', live.reduce((t, p) => t + p.cpu, 0) / NODE_CPU, `${(live.reduce((t, p) => t + p.cpu, 0) / 1000).toFixed(1)}/${NODE_CPU / 1000}`],
+    ['mem', live.reduce((t, p) => t + p.mem, 0) / NODE_MEM, `${(live.reduce((t, p) => t + p.mem, 0) / 1024).toFixed(1)}/${NODE_MEM / 1024}Gi`],
+  ];
+  return (
+    <div className="kl-meters">
+      {rows.map(([label, f, text]) => (
+        <div key={label} className="kl-meter" data-meter={label}>
+          <span>{label}</span>
+          <i>
+            <b style={{ width: `${Math.min(100, f * 100)}%`, background: f > 0.85 ? 'var(--stark-orange-500)' : 'var(--stark-ink-500)' }} />
+          </i>
+          <span>{text}</span>
+        </div>
+      ))}
     </div>
   );
 }

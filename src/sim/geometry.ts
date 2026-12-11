@@ -95,6 +95,10 @@ export const visitPath = (v: Point, sv: ServiceAnchor, p: Point, ing?: Geometry[
 export const hopPath = (a: Point, sv: ServiceAnchor, p: Point) =>
   `M${a.x} ${a.y} C${a.x} ${a.y - 60}, ${sv.x} ${sv.b + 60}, ${sv.x} ${sv.b} C${sv.x} ${sv.b + 50}, ${p.x} ${p.y - 50}, ${p.x} ${p.y}`;
 
+/** Pod → up into a Service that has no pods behind it. */
+export const podToSvc = (a: Point, sv: ServiceAnchor) =>
+  `M${a.x} ${a.y} C${a.x} ${a.y - 60}, ${sv.x} ${sv.b + 60}, ${sv.x} ${sv.b}`;
+
 /**
  * Smooth path through a list of stops. Each leg leaves and arrives vertically,
  * so dots rise out of a pod, dip into a Service, and drop into the next stop.

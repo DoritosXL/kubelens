@@ -124,6 +124,19 @@ a:hover {
   gap: 18px;
 }
 
+/* Image version on a pod's container. */
+.kl-tag {
+  margin-left: 4px;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 9px;
+}
+.kl-tag--canary {
+  background: var(--stark-yellow-300);
+  color: var(--stark-ink-900);
+}
+
 /* Ingress: a gate straddling the cluster's right edge, facing the visitors. */
 .kl-ingress {
   --stark-stroke-c: var(--stark-ink-700);
@@ -255,6 +268,43 @@ a:hover {
   height: 12px;
   background: var(--stark-ink-100);
   border-bottom: 1.5px solid var(--stark-ink-700);
+}
+/* A tiny product page: title, price, reviews. */
+.kl-visitors__screen {
+  position: relative;
+  transition: background 300ms;
+}
+.kl-page {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 7px;
+}
+.kl-page i {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  box-sizing: border-box;
+  transition: background 300ms, border-color 300ms;
+}
+.kl-page__title { width: 75%; background: var(--stark-ink-700); }
+.kl-page__price { width: 35%; background: var(--stark-blue-500); }
+.kl-page__reviews { width: 55%; background: var(--stark-orange-500); animation: kl-fade 400ms both; }
+[data-page='partial'] .kl-page__reviews {
+  background: transparent;
+  border: 1px dashed var(--stark-ink-300);
+}
+.kl-visitors__screen[data-page='error'] {
+  background: color-mix(in oklab, var(--danger) 14%, var(--surface-raised));
+}
+.kl-page__error {
+  position: absolute;
+  inset: 12px 0 0;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--danger);
 }
 .kl-visitors__label {
   font-size: 14px;
@@ -489,4 +539,187 @@ a:hover {
   line-height: 1.5;
   color: var(--fg-2);
   text-wrap: pretty;
+}
+
+/* Links to the official docs under the story text. */
+.kl-docs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  font-size: 13px;
+  color: var(--fg-3);
+}
+.kl-docs a {
+  color: var(--fg-2);
+  text-decoration: underline;
+  text-decoration-color: var(--stark-ink-300);
+  text-underline-offset: 3px;
+}
+.kl-docs a:hover {
+  color: var(--brand);
+  text-decoration-color: currentColor;
+}
+
+/* Extra goals card. */
+.kl-goals {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--surface-raised);
+  font-size: 14px;
+  line-height: 1.4;
+  animation: kl-fade 400ms both;
+}
+.kl-goal {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.kl-goal__check {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 1.5px solid var(--stark-ink-400);
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+  transition: background 300ms, border-color 300ms;
+}
+[data-done='true'] .kl-goal__check {
+  background: var(--stark-green-500);
+  border-color: var(--stark-green-600);
+  animation: kl-pop 400ms var(--ease-snap, ease-out);
+}
+.kl-goal__done {
+  margin-top: 2px;
+  font-weight: 600;
+  color: var(--stark-green-600);
+  animation: kl-fade 400ms both;
+}
+@keyframes kl-pop {
+  from { transform: scale(0.6); }
+  to { transform: scale(1); }
+}
+
+/* Before server rendering: a first visit shows a skeleton while the browser builds the page. */
+[data-page='loading'] .kl-page i {
+  background: var(--stark-ink-100);
+  animation: kl-skeleton 1.4s ease-in-out infinite;
+}
+@keyframes kl-skeleton {
+  50% { opacity: 0.4; }
+}
+
+/* Small label on a Service, e.g. the authorization rule on the router. */
+.kl-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--stark-ink-800);
+  color: var(--stark-yellow-300);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  outline-offset: 2px;
+  animation: kl-fade 400ms both;
+}
+
+/* Recap after the last lesson. */
+.kl-recap {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.kl-recap li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  animation: kl-fade 400ms both;
+}
+.kl-recap li:nth-child(2) { animation-delay: 80ms; }
+.kl-recap li:nth-child(3) { animation-delay: 160ms; }
+.kl-recap li:nth-child(4) { animation-delay: 240ms; }
+.kl-recap li:nth-child(5) { animation-delay: 320ms; }
+.kl-recap li:nth-child(6) { animation-delay: 400ms; }
+.kl-recap li:nth-child(7) { animation-delay: 480ms; }
+.kl-goal__check--done {
+  background: var(--stark-green-500);
+  border-color: var(--stark-green-600);
+}
+
+/* An editable YAML file. */
+.kl-yaml {
+  border-radius: 8px;
+  background: var(--stark-ink-900);
+  color: var(--stark-paper);
+  padding: 10px 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.kl-sq--xs {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+}
+.kl-yaml__toggle {
+  min-height: 0;
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+/* Requested CPU and memory on a computer. */
+.kl-meters {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 8px 7px;
+}
+.kl-meter {
+  display: grid;
+  grid-template-columns: 26px 1fr 52px;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--fg-3);
+}
+.kl-meter span:last-child { text-align: right; }
+.kl-meter i {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--stark-ink-100);
+  overflow: hidden;
+}
+.kl-meter b {
+  display: block;
+  height: 100%;
+  transition: width 400ms var(--ease-out), background 300ms;
+}
+
+/* reviews filling its cache: stripes run across the container. */
+[data-warming] .kl-ctr {
+  background-image: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.28) 0 5px, transparent 5px 10px) !important;
+  background-size: 28px 28px;
+  animation: kl-fill 0.8s linear infinite;
+}
+@keyframes kl-fill {
+  to { background-position: 28px 0; }
+}
+.kl-tag--warn {
+  background: var(--danger);
+  color: #fff;
 }

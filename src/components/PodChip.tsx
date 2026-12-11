@@ -17,6 +17,14 @@ function look(phase: Phase, c: string, soft: string): Look {
       return { bg: soft, stroke: c, opacity: 0.55, transform: 'scale(0.82)', ctr: c };
     case 'Running':
       return { bg: soft, stroke: c, opacity: 1, transform: 'scale(1)', ctr: c };
+    case 'CrashLoopBackOff':
+      return {
+        bg: 'color-mix(in oklab, var(--danger) 14%, var(--surface-raised))',
+        stroke: 'var(--danger)',
+        opacity: 0.9,
+        transform: 'scale(0.94)',
+        ctr: 'var(--danger)',
+      };
     case 'Terminating':
       return {
         bg: 'color-mix(in oklab, var(--danger) 16%, var(--surface-raised))',
@@ -42,9 +50,13 @@ interface Props {
   pulseDelete: boolean;
   onDelete: (id: string) => void;
   outline: (key: string) => string;
+  /** Small tag on the container: image version (a canary's highlighted), or restarts. */
+  tag?: { text: string; canary?: boolean; warn?: boolean } | null;
+  /** Running but still filling its cache. */
+  warming?: boolean;
 }
 
-export function PodChip({ pod: p, showIp, hit, deletable, pulseDelete, onDelete, outline }: Props) {
+export function PodChip({ pod: p, showIp, hit, deletable, pulseDelete, onDelete, outline, tag, warming }: Props) {
   const P = APPS[p.app];
   const L = look(p.phase, P.c, P.soft);
   const ipLabel = showIp && p.ip;
@@ -71,7 +83,7 @@ export function PodChip({ pod: p, showIp, hit, deletable, pulseDelete, onDelete,
   } as CSSProperties;
 
   return (
-    <div data-explain={key} data-phase={p.phase} data-app={p.app} className="stark-chalk" style={style}>
+    <div data-explain={key} data-phase={p.phase} data-app={p.app} data-warming={warming || undefined} className="stark-chalk" style={style}>
       <span
         style={{
           fontFamily: ipLabel ? 'var(--font-mono)' : 'var(--font-sans)',
@@ -98,6 +110,7 @@ export function PodChip({ pod: p, showIp, hit, deletable, pulseDelete, onDelete,
       )}
       <div style={{ flex: 1, display: 'flex', gap: 3, minHeight: 0 }}>
         <div
+          className="kl-ctr"
           style={{
             flex: 1,
             minWidth: 0,
@@ -116,6 +129,11 @@ export function PodChip({ pod: p, showIp, hit, deletable, pulseDelete, onDelete,
           }}
         >
           {p.app}
+          {tag && (
+            <span data-tag={tag.text} className={`kl-tag${tag.canary ? ' kl-tag--canary' : ''}${tag.warn ? ' kl-tag--warn' : ''}`}>
+              {tag.text}
+            </span>
+          )}
         </div>
         {p.mesh && (
           <div data-explain={sideKey} className="kl-envoy" style={{ outline: outline(sideKey) }}>

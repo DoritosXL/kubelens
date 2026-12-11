@@ -1,4 +1,5 @@
-import { PODS_PER_NODE } from '../config';
+import { pageState } from '../sim/sim';
+import { NODE_CPU, NODE_MEM, PODS_PER_NODE } from '../config';
 import { at } from './beats';
 import { APPS } from './palette';
 import type { AppName, SimState } from '../sim/types';
@@ -18,6 +19,8 @@ const INFO: Record<string, [string, string, string]> = {
   pending: ['waiting', 'Pending pod', 'No computer has room for it yet.'],
   tray: ['the waiting line', 'Pending pods', 'Pods not placed on a computer yet.'],
   deployment: ['the promise', 'Deployment', 'Keeps a set number of pod copies running.'],
+  authz: ['the rule', 'AuthorizationPolicy', 'Only the frontend may call the router. ztunnel checks each caller’s mTLS identity and refuses the rest.'],
+  rollout: ['the plan', 'Rollout', 'From Argo Rollouts. Keeps copies running like a Deployment, and ships a new version in steps: a few copies first, a pause, then the rest.'],
   power: ['the power button', 'Power', 'Switching off simulates a crash.'],
   service: ['the stable address', 'Service', 'A fixed address in front of a group of pods, found by label.'],
   visitor: ['the outside world', 'Visitors', 'People using your app.'],
@@ -35,6 +38,7 @@ const PHASE_WORD = {
   Pending: 'waiting',
   ContainerCreating: 'starting',
   Running: 'running',
+  CrashLoopBackOff: 'crash-looping',
   Terminating: 'shutting down',
   Unknown: 'unreachable',
 } as const;
@@ -62,6 +66,12 @@ export function describe(key: string, s: SimState): InfoView | null {
     if (!n) return null;
     const used = s.pods.filter(p => p.node === id).length;
     out.status = `${id} · ${n.on ? 'on' : 'off'} · ${used} of ${PODS_PER_NODE} slots used`;
+    if (s.beat >= at('requests')) {
+      const mine = s.pods.filter(p => p.node === id && p.phase !== 'Terminating');
+      const cpu = mine.reduce((t, p) => t + p.cpu, 0);
+      const mem = mine.reduce((t, p) => t + p.mem, 0);
+      out.status += ` · ${cpu}m of ${NODE_CPU}m CPU and ${mem}Mi of ${NODE_MEM}Mi memory requested`;
+    }
   }
   if (kind === 'ztunnel') {
     const n = s.nodes.find(x => x.id === id);
@@ -74,9 +84,13 @@ export function describe(key: string, s: SimState): InfoView | null {
     if (!p) return null;
     out.status = `${p.id} · ${PHASE_WORD[p.phase]}${p.node ? ' on ' + p.node : ''}`;
     if (s.beat >= at('moving') && p.ip) out.status += ' · IP ' + p.ip;
+    if (s.beat >= at('requests')) out.status += ` · asks for ${p.cpu}m CPU, ${p.mem}Mi`;
+    if (p.restarts) out.status += ` · OOMKilled, restarted ${p.restarts}×`;
     out.hint =
       p.app === 'curl'
-        ? 'A test pod with no sidecar.'
+        ? s.ambient
+          ? 'A test pod. ztunnel covers it too, so it has a mesh identity.'
+          : 'A test pod with no sidecar.'
         : p.app === 'waypoint'
           ? 'Run by istiod for products. Every request to products passes through it.'
         : p.owner
@@ -88,7 +102,20 @@ export function describe(key: string, s: SimState): InfoView | null {
     const ready = s.pods.filter(p => p.app === app && p.phase === 'Running').length;
     out.status = `${app} · ${APPS[app].ip} · ${ready} ready pods`;
   }
+  if (kind === 'visitor' && s.reviewsDeps != null) {
+    const page = pageState(s);
+    out.status = page === 'ok' ? 'pages load' : page === 'partial' ? 'pages load without reviews' : 'every page fails';
+    if (s.frontendDeps != null && page === 'ok') out.status = 'pages arrive rendered by the frontend';
+  }
+  if (kind === 'pending') {
+    const p = s.pods.find(x => x.id === id);
+    if (p?.failed) out.status = p.why === 'room' ? 'no free slot on any computer' : `no computer has enough ${p.why === 'cpu' ? 'CPU' : 'memory'} left (asks for ${p.cpu}m CPU, ${p.mem}Mi)`;
+  }
   if (kind === 'hpa') out.status = `now keeping ${s.deps} copies`;
+  if (kind === 'rollout') {
+    const on = (v: number) => s.pods.filter(p => p.owner && p.app === 'products' && p.phase === 'Running' && p.v === v).length;
+    out.status = s.canary != null ? `stable 1.${s.ver}: ${on(s.ver)} · canary 1.${s.canary}: ${on(s.canary)}` : `wants ${s.deps} of 1.${s.ver}`;
+  }
   if (kind === 'deployment') {
     const running = s.pods.filter(p => p.owner && p.app === 'products' && p.phase === 'Running').length;
     out.status = `wants ${s.deps} · has ${running} running`;
