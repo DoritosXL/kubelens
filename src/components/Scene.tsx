@@ -275,7 +275,16 @@ export function Scene({ sim: s, now, outline, isHit, on }: Props) {
         )}
 
         {b >= at('service') && (
-          <div style={{ display: 'flex', gap: 16, justifyContent: 'center' }}>
+          // Full width, so the Ingress can sit on the cluster's right edge, level with the Services.
+          <div style={{ alignSelf: 'stretch', position: 'relative', display: 'flex', gap: 16, justifyContent: 'center' }}>
+            {s.traffic && (
+              <div data-explain="ingress" className="kl-ingress stark-chalk" style={{ outline: outline('ingress'), outlineOffset: 3 }}>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+                  <path d="M3 14V4.5a5 5 0 0 1 10 0V14M1.5 14h13M10.5 9.5H6m0 0 2-2m-2 2 2 2" />
+                </svg>
+                Ingress
+              </div>
+            )}
             {services.map(([app, key]) => (
               <div
                 key={key}

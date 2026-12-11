@@ -21,6 +21,7 @@ const INFO: Record<string, [string, string, string]> = {
   power: ['the power button', 'Power', 'Switching off simulates a crash.'],
   service: ['the stable address', 'Service', 'A fixed address in front of a group of pods, found by label.'],
   visitor: ['the outside world', 'Visitors', 'People using your app.'],
+  ingress: ['the front door', 'Ingress', 'Lets traffic from outside into the cluster and sends it to the right Service, by host name and path. Newer clusters use the Gateway API for the same job.'],
   live: ['the simulation', 'Live traffic', 'Green: requests move through the cluster. Red: paused, nothing moves, which is also easier on your computer. Click to switch.'],
   hpa: ['the thermostat', 'Autoscaler', 'Changes the replica count based on how busy the pods are.'],
   sidecar: ['the bodyguard', 'Sidecar proxy', 'An Envoy proxy next to your app. Everything in and out of the pod passes through it.'],

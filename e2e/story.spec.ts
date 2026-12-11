@@ -91,8 +91,9 @@ const STEPS: Record<string, { act?: (app: App) => Promise<void>; check?: (app: A
     },
   },
   visitors: {
-    act: async ({ page }) => page.getByRole('button', { name: 'Let visitors in' }).click(),
+    act: async ({ page }) => page.getByRole('button', { name: 'Add an Ingress' }).click(),
     check: async app => {
+      await expect(app.page.locator('[data-explain="ingress"]')).toBeVisible();
       await app.until(async () => (await app.dots('visit').count()) > 0, 5000, 'visitor requests');
     },
   },

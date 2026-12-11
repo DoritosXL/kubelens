@@ -237,7 +237,7 @@ export function Narrative({ sim: s, info, infoPinned, infoStamp, on }: Props) {
         )}
         {B.act === 'traffic' && !s.traffic && (
           <Pulsing on={actPulse}>
-            <Button onClick={on.startTraffic}>Let visitors in</Button>
+            <Button onClick={on.startTraffic}>Add an Ingress</Button>
           </Pulsing>
         )}
         {B.act === 'install' && !s.istio && (

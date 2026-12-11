@@ -88,7 +88,7 @@ export function TrafficLayer({ geo, sim, fit, hits, hidden }: Props) {
           // To answer the visitor, the router asks products for the title and
           // price as soon as the query reaches it.
           if (entry === 'router') followUps.current.push({ at: now + 1400 * k, from: p.id });
-          return { dur: 1400 * k, kind: 'visit', d: visitPath(g.visitor!, es, g.pods[p.id]) };
+          return { dur: 1400 * k, kind: 'visit', d: visitPath(g.visitor!, es, g.pods[p.id], g.ingress) };
         });
 
       const due = followUps.current.filter(c => c.at <= now);
@@ -156,7 +156,7 @@ export function TrafficLayer({ geo, sim, fit, hits, hidden }: Props) {
   // Paused traffic hides the visitors, and their line with them.
   const entrySvc = sim.routerDeps && geo.svc.router ? geo.svc.router : geo.svc.products;
   if (sim.traffic && sim.animations && geo.visitor && entrySvc)
-    lines.push({ key: 'visitor', d: visitorToSvc(geo.visitor, entrySvc), stroke: 'var(--stark-ink-400)', opacity: 0.5 });
+    lines.push({ key: 'visitor', d: visitorToSvc(geo.visitor, entrySvc, geo.ingress), stroke: 'var(--stark-ink-400)', opacity: 0.5 });
 
   const size = Math.max(6, Math.round(10 * Math.min(1, fit)));
 

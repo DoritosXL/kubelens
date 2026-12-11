@@ -124,6 +124,34 @@ a:hover {
   gap: 18px;
 }
 
+/* Ingress: a gate straddling the cluster's right edge, facing the visitors. */
+.kl-ingress {
+  --stark-stroke-c: var(--stark-ink-700);
+  position: absolute;
+  top: 50%;
+  /* Past the cluster's 24px side padding, straddling its edge. */
+  right: -42px;
+  transform: translateY(-50%);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  animation: kl-fade 500ms both;
+}
+.kl-ingress svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* Live traffic switch, sitting on the cluster frame (top right), mirroring
    the "cluster" notch on the left. */
 .kl-live-notch {

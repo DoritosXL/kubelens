@@ -15,6 +15,8 @@ export interface ServiceAnchor {
 /** Screen positions (relative to the app root) the traffic layer draws between. */
 export interface Geometry {
   visitor?: Point;
+  /** Ingress gate: where requests enter (right) and leave towards the Service (left). */
+  ingress?: { in: Point; out: Point };
   svc: Partial<Record<string, ServiceAnchor>>;
   pods: Record<string, Point>;
   /** Node id → centre of its ztunnel strip (ambient mode only). */
@@ -45,6 +47,13 @@ export function measureGeometry(root: HTMLElement): Geometry | null {
     g.visitor = { x: r.left - cr.left, y: (r.top + r.bottom) / 2 - cr.top };
   }
 
+  const ing = root.querySelector('[data-explain="ingress"]');
+  if (ing) {
+    const r = ing.getBoundingClientRect();
+    const y = (r.top + r.bottom) / 2 - cr.top;
+    g.ingress = { in: { x: r.right - cr.left, y }, out: { x: r.left - cr.left, y } };
+  }
+
   root.querySelectorAll('[data-explain^="pod:"]').forEach(el => {
     const id = el.getAttribute('data-explain')!.slice(4);
     const r = el.getBoundingClientRect();
@@ -64,15 +73,23 @@ export function measureGeometry(root: HTMLElement): Geometry | null {
 export const svcToPod = (sv: ServiceAnchor, p: Point) =>
   `M${sv.x} ${sv.b} C${sv.x} ${sv.b + 50}, ${p.x} ${p.y - 50}, ${p.x} ${p.y}`;
 
-/** Visitors (to the right of the cluster) → into the side of the Service. */
-export const visitorToSvc = (v: Point, sv: ServiceAnchor) => {
-  const pull = Math.max(40, (v.x - sv.r) / 2);
-  return `M${v.x} ${v.y} C${v.x - pull} ${v.y}, ${sv.r + pull} ${sv.m}, ${sv.r} ${sv.m}`;
+/** Smooth leftward curve from a to b, leaving and arriving horizontally. */
+const leftward = (a: Point, b: Point) => {
+  const pull = Math.max(20, (a.x - b.x) / 2);
+  return `C${a.x - pull} ${a.y}, ${b.x + pull} ${b.y}, ${b.x} ${b.y}`;
 };
 
-/** Visitor → through the Service → pod. */
-export const visitPath = (v: Point, sv: ServiceAnchor, p: Point) =>
-  `${visitorToSvc(v, sv)} L${sv.x} ${sv.m} L${sv.x} ${sv.b} C${sv.x} ${sv.b + 50}, ${p.x} ${p.y - 50}, ${p.x} ${p.y}`;
+/** Visitors (right of the cluster) → through the Ingress, if any → into the side of the Service. */
+export const visitorToSvc = (v: Point, sv: ServiceAnchor, ing?: Geometry['ingress']) => {
+  const side = { x: sv.r, y: sv.m };
+  return ing
+    ? `M${v.x} ${v.y} ${leftward(v, ing.in)} L${ing.out.x} ${ing.out.y} ${leftward(ing.out, side)}`
+    : `M${v.x} ${v.y} ${leftward(v, side)}`;
+};
+
+/** Visitor → (Ingress) → through the Service → pod. */
+export const visitPath = (v: Point, sv: ServiceAnchor, p: Point, ing?: Geometry['ingress']) =>
+  `${visitorToSvc(v, sv, ing)} L${sv.x} ${sv.m} L${sv.x} ${sv.b} C${sv.x} ${sv.b + 50}, ${p.x} ${p.y - 50}, ${p.x} ${p.y}`;
 
 /** Pod → up to the bottom of a Service → down to another pod. */
 export const hopPath = (a: Point, sv: ServiceAnchor, p: Point) =>

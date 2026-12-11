@@ -46,7 +46,7 @@ export const BEATS: Beat[] = [
   { id: 'foundation', t: 'That’s the foundation', n: 'Nodes, cluster, control plane, pods, Deployments. But pods keep changing. How does anything find them?' },
   { id: 'moving', ch: 'Talking to each other', t: 'Moving targets', n: 'Each pod has its own IP address. Delete one and look at the replacement.', act: 'delete', after: 'New pod, new address. Anything using the old one is now talking to nobody.' },
   { id: 'service', t: 'A Service', n: 'A Service is a stable address in front of your pods. It finds them by label, not by IP.' },
-  { id: 'visitors', t: 'Visitors arrive', n: 'Let visitors in. The Service hands each request to one of the pods.', act: 'traffic', after: 'Requests are spread across all pods.' },
+  { id: 'visitors', t: 'The front door', n: 'A Service only works inside the cluster. Visitors on the internet need a way in: an Ingress, the cluster’s front door.', act: 'traffic', after: 'Visitors come in through the Ingress, and the Service spreads their requests across all pods.' },
   { id: 'unnoticed', t: 'Failure, unnoticed', n: 'Delete a pod while visitors keep coming.', act: 'delete', after: 'The Service skipped the dying pod and picked up its replacement. Nobody noticed.' },
   { id: 'yaml', t: 'Write it down', n: 'In practice you don’t press buttons. You write what you want in a file and apply it. Change the replicas.', act: 'apply', after: 'You said what you want, not how. Kubernetes worked out the rest.' },
   { id: 'hpa', t: 'Let it run itself', n: 'An autoscaler adjusts the copies for you. Change how busy it is.', act: 'hpa', after: 'The autoscaler changed the replica count. You didn’t touch it.' },

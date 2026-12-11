@@ -177,12 +177,12 @@ test.describe('menu', () => {
 
 test.describe('progress', () => {
   test('a reload resumes at the same beat with the same speed', async ({ app, page }) => {
-    await app.jumpTo('Visitors arrive');
+    await app.jumpTo('The front door');
     await app.openMenu();
     await page.getByRole('tab', { name: 'Fast' }).click();
     await page.reload();
     await app.wait(600);
-    await expect(app.kicker).toHaveText('Visitors arrive');
+    await expect(app.kicker).toHaveText('The front door');
     await app.openMenu();
     await expect(page.getByRole('tab', { name: 'Fast' })).toHaveAttribute('aria-selected', 'true');
   });
